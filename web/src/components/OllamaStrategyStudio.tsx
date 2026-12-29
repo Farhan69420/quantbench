@@ -103,7 +103,7 @@ export default function OllamaStrategyStudio({
       mode: "chat",
       timestamp: nowHHMM(),
       text:
-        "I'm synced with your active chart and SimBroker settings. Use **Draft** to generate an AST-verified Python strategy ready to backtest in one click, or **Chat** to refine rules and diagnose drawdown.",
+        "Synced with your active chart and SimBroker settings. Use Draft Strategy to generate an AST-verified Python strategy ready to backtest in one click, or Ask / Refine to brainstorm rules and diagnose drawdown.",
     },
   ]);
 
@@ -174,7 +174,7 @@ export default function OllamaStrategyStudio({
             mode: "draft",
             timestamp: nowHHMM(),
             text: res.ok
-              ? `Drafted and verified **${res.spec?.name ?? "strategy"}**. Review the rules and Python code below before registering.`
+              ? `Drafted and verified "${res.spec?.name ?? "strategy"}". Review the rules and Python code below before registering.`
               : res.error || "Strategy draft failed validation.",
             draft: res,
             error: res.ok ? null : res.error,
@@ -322,7 +322,7 @@ export default function OllamaStrategyStudio({
                     mode: "chat",
                     timestamp: nowHHMM(),
                     text:
-                      "Conversation cleared. Switch between **Draft** (build & verify Python strategy) and **Chat** (refine logic or inspect active run metrics).",
+                      "Conversation cleared. Switch between Draft Strategy (build & verify Python code) and Ask / Refine (iterate on rules or inspect active run metrics).",
                   },
                 ])
               }
@@ -355,7 +355,7 @@ export default function OllamaStrategyStudio({
           >
             {modelChoices.map((m) => (
               <option key={m} value={m}>
-                {m} {installedModels.includes(m) ? "(installed)" : "(pull required)"}
+                {m} {installedModels.includes(m) ? "• Ready" : "• Pull"}
               </option>
             ))}
           </select>

@@ -6,7 +6,6 @@ import { useSearchParams } from "next/navigation";
 import {
   Activity,
   AlertCircle,
-  ArrowUpRight,
   GitBranch,
   History,
   Loader2,
@@ -14,8 +13,6 @@ import {
   RefreshCw,
   Shield,
   Sliders,
-  Sparkles,
-  TrendingUp,
 } from "lucide-react";
 import {
   fetchAiModels,
@@ -49,7 +46,7 @@ const TIMEFRAMES: Array<{ id: Timeframe; label: string }> = [
 ];
 const LEVERAGE_OPTIONS = [10, 20, 30, 50, 100, 200, 500] as const;
 
-type NavSection = "overview" | "charts" | "agent" | "propfirm" | "journal";
+type NavSection = "agent" | "overview" | "charts" | "propfirm" | "journal";
 
 function formatCurrency(v: number): string {
   return new Intl.NumberFormat("en-US", {
@@ -107,9 +104,9 @@ export default function WorkbenchView() {
     setActiveNav(section);
     if (section === "agent") setAiBuilderExpanded(true);
     const idMap: Record<NavSection, string> = {
-      overview: "workbench-top",
-      charts: "workbench-charts",
       agent: "ai-strategy-builder",
+      overview: "workbench-kpis",
+      charts: "workbench-charts",
       propfirm: "workbench-propfirm",
       journal: "workbench-journal",
     };
@@ -166,7 +163,6 @@ export default function WorkbenchView() {
       setRuns(runList.runs);
       setAiModels(modelsRes.models);
       setDryRun(!hlth.massive_key_configured);
-      // Prefer the newest live Massive run over older synthetic test runs
       const firstRun =
         runList.runs.find((r) => r.data_source.startsWith("massive_")) ?? runList.runs[0];
       if (firstRun) {
@@ -355,64 +351,56 @@ export default function WorkbenchView() {
   };
 
   return (
-    <div id="workbench-top" className="relative min-h-screen text-zinc-100">
+    <div id="workbench-top" className="relative min-h-screen bg-[#08090a] text-[#f3f4f6]">
       <LiquidBackdrop intensity="dashboard" />
 
-      {/* Floating Cosmic Liquid-Glass Header */}
-      <header className="sticky top-0 z-30 border-b border-white/8 bg-[#04030A]/65 backdrop-blur-2xl">
-        <div className="mx-auto flex max-w-[1720px] flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
-          <Link href="/" className="group flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-full border border-violet-300/30 bg-gradient-to-br from-violet-500/25 to-indigo-500/15 text-violet-200 shadow-[0_0_18px_rgba(139,92,246,0.35)]">
-              <TrendingUp className="h-4 w-4" />
-            </div>
-            <span className="text-base font-semibold tracking-tight text-white">
-              quant<span className="text-violet-300">bench</span>
-            </span>
-          </Link>
+      {/* Crisp 52px Hairline Application Topbar (Linear / VoltAgent Discipline) */}
+      <header className="sticky top-0 z-30 h-[52px] border-b border-[#22252b] bg-[#08090a]/95 backdrop-blur-md">
+        <div className="mx-auto flex h-full max-w-[1640px] items-center justify-between gap-3 px-4 sm:px-5">
+          <div className="flex items-center gap-6">
+            <Link href="/" className="flex items-center gap-2">
+              <span className="flex h-6 w-6 items-center justify-center rounded-[5px] border border-[#313640] bg-[#141619] font-mono text-[11px] font-semibold text-[#f3f4f6]">
+                Q
+              </span>
+              <span className="text-[14px] font-medium tracking-tight text-[#f3f4f6]">
+                QuantBench
+              </span>
+            </Link>
 
-          {/* Centered Floating Segmented Pill Nav */}
-          <nav
-            aria-label="Dashboard sections"
-            className="liquid-pill hidden items-center gap-1 rounded-full p-1 md:flex"
-          >
-            {(
-              [
-                { id: "agent", label: "Strategy Agent" },
-                { id: "overview", label: "Overview" },
-                { id: "charts", label: "Charts" },
-                { id: "propfirm", label: "Prop Firm" },
-                { id: "journal", label: "Journal" },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => jumpToSection(tab.id)}
-                className={`rounded-full px-4 py-1.5 text-xs font-medium transition-all ${
-                  activeNav === tab.id
-                    ? "bg-white text-zinc-950 shadow-[0_2px_16px_rgba(255,255,255,0.28)]"
-                    : "text-zinc-400 hover:text-white"
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </nav>
+            <nav aria-label="Dashboard sections" className="hidden items-center gap-1 md:flex">
+              {(
+                [
+                  { id: "agent", label: "Strategy Agent" },
+                  { id: "overview", label: "Metrics" },
+                  { id: "charts", label: "Charts" },
+                  { id: "propfirm", label: "Prop Firm" },
+                  { id: "journal", label: "Journal" },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => jumpToSection(tab.id)}
+                  className={`rounded-[5px] px-2.5 py-1 text-[12px] font-medium transition-colors ${
+                    activeNav === tab.id
+                      ? "bg-[#141619] text-[#f3f4f6]"
+                      : "text-[#8a92a0] hover:text-[#f3f4f6]"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </nav>
+          </div>
 
-          {/* Right Live Status Pill */}
-          <div className="flex items-center gap-2">
-            <div className="liquid-pill inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 font-mono text-[11px] text-zinc-200">
+          <div className="flex items-center gap-2.5">
+            <div className="inline-flex items-center gap-2 rounded-[5px] border border-[#22252b] bg-[#0f1012] px-2.5 py-1 font-mono text-[11px] text-[#a1a7b3]">
               <span
-                className={`h-2 w-2 rounded-full ${
-                  health?.groq_configured
-                    ? "bg-emerald-300 shadow-[0_0_8px_#6EE7B7]"
-                    : "bg-amber-300"
+                className={`h-1.5 w-1.5 rounded-full ${
+                  health?.groq_configured ? "bg-[#0ecb81]" : "bg-[#f0b90b]"
                 }`}
               />
-              <span className="hidden sm:inline">
-                {health?.groq_configured ? "Groq API Ready" : "Engine Ready"}
-              </span>
-              <span className="sm:hidden">{health?.groq_configured ? "Groq" : "Ready"}</span>
+              <span>{health?.groq_configured ? "Groq API Ready" : "Engine Ready"}</span>
             </div>
 
             <button
@@ -420,7 +408,7 @@ export default function WorkbenchView() {
               onClick={() => void refreshInitial()}
               title="Refresh workbench state"
               aria-label="Refresh workbench state"
-              className="liquid-pill flex h-8 w-8 items-center justify-center rounded-full text-zinc-400 transition hover:text-white"
+              className="flex h-7 w-7 items-center justify-center rounded-[5px] border border-[#22252b] bg-[#0f1012] text-[#8a92a0] transition-colors hover:border-[#313640] hover:text-[#f3f4f6]"
             >
               <RefreshCw className="h-3.5 w-3.5" />
             </button>
@@ -428,8 +416,8 @@ export default function WorkbenchView() {
         </div>
       </header>
 
-      {/* Highlighted Top Hero: Conversational Animated-Border AI Strategy Architect */}
-      <div className="relative z-10 mx-auto max-w-[1720px] px-4 pt-5 pb-2 sm:px-6">
+      {/* Top Focal AI Strategy Agent Workspace */}
+      <div className="relative z-10 mx-auto max-w-[1640px] px-4 pt-4 sm:px-5">
         <GroqStrategyStudio
           groqConfigured={Boolean(health?.groq_configured)}
           defaultModel={health?.groq_default_model || "openai/gpt-oss-120b"}
@@ -443,43 +431,41 @@ export default function WorkbenchView() {
         />
       </div>
 
-      {/* Expanded 12-Col Bento Layout giving 9/12 width to Charts + Fintech Workspace */}
-      <div className="relative z-10 mx-auto grid max-w-[1720px] grid-cols-1 gap-5 px-4 py-5 sm:px-6 lg:grid-cols-12">
-        {/* Left Fintech Execution & Risk Control Rail */}
+      {/* Main 12-Column Institutional Workbench Grid */}
+      <div className="relative z-10 mx-auto grid max-w-[1640px] grid-cols-1 gap-4 px-4 py-4 sm:px-5 lg:grid-cols-12">
+        {/* Left Execution & Risk Rail */}
         <aside className="min-w-0 space-y-4 lg:col-span-3">
-          {/* Market & Strategy Bento Card */}
-          <div className="liquid-glass rounded-[28px] p-5">
-            <div className="mb-4 flex items-center justify-between">
-              <div className="flex items-center gap-2 text-sm font-semibold text-white">
-                <Sliders className="h-4 w-4 text-violet-300" />
-                <span>Market &amp; Execution</span>
+          {/* Market & Strategy Panel */}
+          <div className="qb-panel overflow-hidden">
+            <div className="flex items-center justify-between border-b border-[#22252b] bg-[#141619] px-4 py-2.5">
+              <div className="flex items-center gap-2 text-[12px] font-medium text-[#f3f4f6]">
+                <Sliders className="h-3.5 w-3.5 text-[#8a92a0]" />
+                <span>Market &amp; Strategy</span>
               </div>
-              <span className="rounded-full border border-emerald-300/25 bg-emerald-400/10 px-2.5 py-0.5 font-mono text-[10px] text-emerald-200">
-                6 Live Feeds
-              </span>
+              <span className="font-mono text-[10px] text-[#0ecb81]">6 Live Feeds</span>
             </div>
 
-            <div className="space-y-4">
-              {/* Symbol Pills */}
+            <div className="space-y-4 p-4">
+              {/* 6-CFD Universe Selector */}
               <div>
-                <div className="mb-2 flex items-center justify-between font-mono text-[10px] text-zinc-400 uppercase">
-                  <span>CFD Universe</span>
+                <div className="mb-1.5 flex items-center justify-between text-[11px] text-[#68707d]">
+                  <span>Instrument</span>
                   {currentSymbolMeta && (
-                    <span className="text-violet-300">
-                      {currentSymbolMeta.quote_currency} &bull; 1:{leverage}
+                    <span className="font-mono text-[#a1a7b3]">
+                      {currentSymbolMeta.quote_currency} · 1:{leverage}
                     </span>
                   )}
                 </div>
-                <div className="grid grid-cols-3 gap-1.5">
+                <div className="grid grid-cols-3 gap-1">
                   {SYMBOLS.map((sym) => (
                     <button
                       key={sym}
                       type="button"
                       onClick={() => handleSymbolChange(sym)}
-                      className={`rounded-full border px-2.5 py-1.5 font-mono text-[11px] font-semibold transition-all ${
+                      className={`rounded-[5px] border py-1.5 font-mono text-[11px] font-medium transition-colors ${
                         symbol === sym
-                          ? "border-white bg-white text-zinc-950 shadow-[0_0_20px_rgba(255,255,255,0.22)]"
-                          : "border-white/10 bg-white/[0.03] text-zinc-300 hover:border-violet-300/40 hover:text-white"
+                          ? "border-[#f3f4f6] bg-[#f3f4f6] text-[#08090a]"
+                          : "border-[#22252b] bg-[#141619] text-[#a1a7b3] hover:border-[#313640] hover:text-[#f3f4f6]"
                       }`}
                     >
                       {sym}
@@ -488,21 +474,19 @@ export default function WorkbenchView() {
                 </div>
               </div>
 
-              {/* 5-Timeframe Segmented Control (5m / 15m / 1H / 4H / 1D) */}
+              {/* 5-Timeframe Selector */}
               <div>
-                <div className="mb-2 font-mono text-[10px] text-zinc-400 uppercase">
-                  Strategy Timeframe
-                </div>
-                <div className="grid grid-cols-5 gap-1 rounded-full border border-white/10 bg-black/45 p-1">
+                <div className="mb-1.5 text-[11px] text-[#68707d]">Strategy Timeframe</div>
+                <div className="grid grid-cols-5 gap-1 rounded-[6px] border border-[#22252b] bg-[#141619] p-0.5">
                   {TIMEFRAMES.map((tf) => (
                     <button
                       key={tf.id}
                       type="button"
                       onClick={() => setTimeframe(tf.id)}
-                      className={`rounded-full py-1 font-mono text-[10px] font-semibold transition ${
+                      className={`rounded-[4px] py-1 font-mono text-[11px] transition-colors ${
                         timeframe === tf.id
-                          ? "bg-white text-zinc-950 shadow-sm"
-                          : "text-zinc-400 hover:text-white"
+                          ? "bg-[#f3f4f6] font-medium text-[#08090a]"
+                          : "text-[#8a92a0] hover:text-[#f3f4f6]"
                       }`}
                     >
                       {tf.label}
@@ -514,38 +498,26 @@ export default function WorkbenchView() {
               {/* Lookback & Strategy */}
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="mb-1.5 block font-mono text-[10px] text-zinc-400 uppercase">
-                    Lookback
-                  </label>
+                  <label className="mb-1 block text-[11px] text-[#68707d]">Lookback</label>
                   <select
                     value={lookbackDays}
                     onChange={(e) => setLookbackDays(Number(e.target.value))}
-                    className="w-full rounded-2xl border border-white/10 bg-black/45 px-3 py-2 font-mono text-xs text-zinc-100 outline-none focus:border-violet-300/50"
+                    className="qb-input w-full px-2.5 py-1.5 font-mono text-[12px]"
                   >
-                    <option value={725} className="bg-[#0D0A18]">2Y Full (725d)</option>
-                    <option value={365} className="bg-[#0D0A18]">1 Year (365d)</option>
-                    <option value={180} className="bg-[#0D0A18]">180 Days</option>
-                    <option value={90} className="bg-[#0D0A18]">90 Days</option>
-                    <option value={30} className="bg-[#0D0A18]">30 Days</option>
+                    <option value={725} className="bg-[#0f1012]">2Y Full (725d)</option>
+                    <option value={365} className="bg-[#0f1012]">1 Year (365d)</option>
+                    <option value={180} className="bg-[#0f1012]">180 Days</option>
+                    <option value={90} className="bg-[#0f1012]">90 Days</option>
+                    <option value={30} className="bg-[#0f1012]">30 Days</option>
                   </select>
                 </div>
 
                 <div>
-                  <div className="mb-1.5 flex items-center justify-between">
-                    <label className="font-mono text-[10px] text-zinc-400 uppercase">Strategy</label>
-                    <button
-                      type="button"
-                      onClick={() => jumpToSection("agent")}
-                      className="inline-flex items-center gap-0.5 font-mono text-[10px] text-violet-300 hover:text-violet-200"
-                    >
-                      <Sparkles className="h-2.5 w-2.5" />
-                      <span>AI</span>
-                    </button>
-                  </div>
+                  <label className="mb-1 block text-[11px] text-[#68707d]">Strategy</label>
                   <select
                     value={strategyName}
                     onChange={(e) => setStrategyName(e.target.value)}
-                    className="w-full rounded-2xl border border-white/10 bg-black/45 px-3 py-2 font-mono text-xs text-zinc-100 outline-none focus:border-violet-300/50"
+                    className="qb-input w-full px-2.5 py-1.5 font-mono text-[12px]"
                   >
                     {(
                       config?.strategies ?? [
@@ -558,7 +530,7 @@ export default function WorkbenchView() {
                         { name: "orb_15m", description: "", default_params: {}, source: "builtin" },
                       ]
                     ).map((s) => (
-                      <option key={s.name} value={s.name} className="bg-[#0D0A18]">
+                      <option key={s.name} value={s.name} className="bg-[#0f1012]">
                         {s.name} {s.source === "ollama_generated" ? "(AI)" : ""}
                       </option>
                     ))}
@@ -568,277 +540,266 @@ export default function WorkbenchView() {
             </div>
           </div>
 
-          {/* CFD Leverage, SimBroker Costs & Institutional Risk Card */}
-          <div className="liquid-glass rounded-[28px] p-5">
-            <div className="mb-3.5 flex items-center justify-between">
-              <div className="flex items-center gap-2 text-sm font-semibold text-white">
-                <Shield className="h-4 w-4 text-violet-300" />
+          {/* CFD Leverage, Costs & Risk Panel */}
+          <div className="qb-panel overflow-hidden">
+            <div className="flex items-center justify-between border-b border-[#22252b] bg-[#141619] px-4 py-2.5">
+              <div className="flex items-center gap-2 text-[12px] font-medium text-[#f3f4f6]">
+                <Shield className="h-3.5 w-3.5 text-[#8a92a0]" />
                 <span>Leverage &amp; Risk</span>
               </div>
-              <span className="rounded-full bg-violet-400/20 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-violet-200">
-                1:{leverage} CFD
-              </span>
+              <span className="font-mono text-[11px] text-[#a1a7b3]">1:{leverage} CFD</span>
             </div>
 
-            {/* CFD Leverage Selector Pills */}
-            <div className="mb-3.5">
-              <label className="mb-1.5 block font-mono text-[10px] text-zinc-400 uppercase">
-                CFD Leverage
-              </label>
-              <div className="grid grid-cols-4 gap-1">
-                {LEVERAGE_OPTIONS.slice(0, 4).map((lev) => (
-                  <button
-                    key={lev}
-                    type="button"
-                    onClick={() => setLeverage(lev)}
-                    className={`rounded-full border py-1 font-mono text-[10px] font-semibold transition ${
-                      leverage === lev
-                        ? "border-violet-300 bg-violet-500/30 text-white"
-                        : "border-white/10 bg-white/[0.03] text-zinc-400 hover:text-white"
-                    }`}
+            <div className="space-y-3.5 p-4">
+              {/* Leverage Selector */}
+              <div>
+                <div className="mb-1.5 text-[11px] text-[#68707d]">CFD Leverage</div>
+                <div className="grid grid-cols-4 gap-1">
+                  {LEVERAGE_OPTIONS.slice(0, 4).map((lev) => (
+                    <button
+                      key={lev}
+                      type="button"
+                      onClick={() => setLeverage(lev)}
+                      className={`rounded-[5px] border py-1 font-mono text-[11px] transition-colors ${
+                        leverage === lev
+                          ? "border-[#5e6ad2] bg-[#5e6ad2]/20 text-[#f3f4f6]"
+                          : "border-[#22252b] bg-[#141619] text-[#8a92a0] hover:text-[#f3f4f6]"
+                      }`}
+                    >
+                      1:{lev}
+                    </button>
+                  ))}
+                </div>
+                <div className="mt-1 grid grid-cols-3 gap-1">
+                  {LEVERAGE_OPTIONS.slice(4).map((lev) => (
+                    <button
+                      key={lev}
+                      type="button"
+                      onClick={() => setLeverage(lev)}
+                      className={`rounded-[5px] border py-1 font-mono text-[11px] transition-colors ${
+                        leverage === lev
+                          ? "border-[#5e6ad2] bg-[#5e6ad2]/20 text-[#f3f4f6]"
+                          : "border-[#22252b] bg-[#141619] text-[#8a92a0] hover:text-[#f3f4f6]"
+                      }`}
+                    >
+                      1:{lev}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="mb-1 block text-[11px] text-[#68707d]">Spread (bps)</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    value={spreadBps}
+                    onChange={(e) => setSpreadBps(Number(e.target.value))}
+                    className="qb-input w-full px-2.5 py-1.5 font-mono text-[12px] tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-[#68707d]">Slippage (bps)</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    value={slippageBps}
+                    onChange={(e) => setSlippageBps(Number(e.target.value))}
+                    className="qb-input w-full px-2.5 py-1.5 font-mono text-[12px] tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-[#68707d]">Comm ($/lot)</label>
+                  <input
+                    type="number"
+                    step="0.25"
+                    min="0"
+                    value={commissionPerLot}
+                    onChange={(e) => setCommissionPerLot(Number(e.target.value))}
+                    className="qb-input w-full px-2.5 py-1.5 font-mono text-[12px] tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-[#68707d]">Comm (bps)</label>
+                  <input
+                    type="number"
+                    step="0.05"
+                    min="0"
+                    value={commissionBps}
+                    onChange={(e) => setCommissionBps(Number(e.target.value))}
+                    className="qb-input w-full px-2.5 py-1.5 font-mono text-[12px] tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-[#68707d]">Risk / Trade %</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0.1"
+                    max="2.0"
+                    value={riskPerTradePct}
+                    onChange={(e) => setRiskPerTradePct(Number(e.target.value))}
+                    className="qb-input w-full px-2.5 py-1.5 font-mono text-[12px] tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-[#68707d]">Daily Lockout %</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0.5"
+                    max="20"
+                    value={dailyLockoutPct}
+                    onChange={(e) => setDailyLockoutPct(Number(e.target.value))}
+                    className="qb-input w-full px-2.5 py-1.5 font-mono text-[12px] tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-[#68707d]">Max Overall DD %</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="1"
+                    max="50"
+                    placeholder="Off"
+                    value={maxOverallDdPct}
+                    onChange={(e) => setMaxOverallDdPct(e.target.value)}
+                    className="qb-input w-full px-2.5 py-1.5 font-mono text-[12px] tabular-nums placeholder:text-[#68707d]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-[#68707d]">Max Trades / Day</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="100"
+                    placeholder="Unlimited"
+                    value={maxDailyTrades}
+                    onChange={(e) => setMaxDailyTrades(e.target.value)}
+                    className="qb-input w-full px-2.5 py-1.5 font-mono text-[12px] tabular-nums placeholder:text-[#68707d]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-[#68707d]">Max Lot Cap</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0.01"
+                    placeholder="Margin cap"
+                    value={maxLotSize}
+                    onChange={(e) => setMaxLotSize(e.target.value)}
+                    className="qb-input w-full px-2.5 py-1.5 font-mono text-[12px] tabular-nums placeholder:text-[#68707d]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-[#68707d]">Daily DD Basis</label>
+                  <select
+                    value={dailyBasis}
+                    onChange={(e) => setDailyBasis(e.target.value as "equity" | "balance")}
+                    className="qb-input w-full px-2.5 py-1.5 font-mono text-[12px]"
                   >
-                    1:{lev}
-                  </button>
-                ))}
-              </div>
-              <div className="mt-1 grid grid-cols-3 gap-1">
-                {LEVERAGE_OPTIONS.slice(4).map((lev) => (
-                  <button
-                    key={lev}
-                    type="button"
-                    onClick={() => setLeverage(lev)}
-                    className={`rounded-full border py-1 font-mono text-[10px] font-semibold transition ${
-                      leverage === lev
-                        ? "border-violet-300 bg-violet-500/30 text-white"
-                        : "border-white/10 bg-white/[0.03] text-zinc-400 hover:text-white"
-                    }`}
-                  >
-                    1:{lev}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className="mb-1 block font-mono text-[10px] text-zinc-500">Spread (bps)</label>
-                <input
-                  type="number"
-                  step="0.1"
-                  min="0"
-                  value={spreadBps}
-                  onChange={(e) => setSpreadBps(Number(e.target.value))}
-                  className="w-full rounded-2xl border border-white/10 bg-black/45 px-3 py-1.5 font-mono text-xs text-zinc-100 tabular-nums outline-none focus:border-violet-300/50"
-                />
+                    <option value="equity" className="bg-[#0f1012]">Equity</option>
+                    <option value="balance" className="bg-[#0f1012]">Balance</option>
+                  </select>
+                </div>
               </div>
 
-              <div>
-                <label className="mb-1 block font-mono text-[10px] text-zinc-500">Slip (bps)</label>
-                <input
-                  type="number"
-                  step="0.05"
-                  min="0"
-                  value={slippageBps}
-                  onChange={(e) => setSlippageBps(Number(e.target.value))}
-                  className="w-full rounded-2xl border border-white/10 bg-black/45 px-3 py-1.5 font-mono text-xs text-zinc-100 tabular-nums outline-none focus:border-violet-300/50"
-                />
+              <div className="space-y-2 border-t border-[#22252b] pt-3 text-[12px] text-[#a1a7b3]">
+                <label className="flex cursor-pointer items-center justify-between">
+                  <span>Trailing Overall Drawdown</span>
+                  <input
+                    type="checkbox"
+                    checked={trailingDrawdown}
+                    onChange={(e) => setTrailingDrawdown(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-[#5e6ad2]"
+                  />
+                </label>
+                <label className="flex cursor-pointer items-center justify-between">
+                  <span>Session / Rollover Filter</span>
+                  <input
+                    type="checkbox"
+                    checked={sessionFilter}
+                    onChange={(e) => setSessionFilter(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-[#5e6ad2]"
+                  />
+                </label>
+                <label className="flex cursor-pointer items-center justify-between">
+                  <span>Overnight Swap / Rollover</span>
+                  <input
+                    type="checkbox"
+                    checked={swapEnabled}
+                    onChange={(e) => setSwapEnabled(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-[#5e6ad2]"
+                  />
+                </label>
+                <label className="flex cursor-pointer items-center justify-between">
+                  <span>Synthetic Dry-Run</span>
+                  <input
+                    type="checkbox"
+                    checked={dryRun}
+                    onChange={(e) => setDryRun(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-[#f0b90b]"
+                  />
+                </label>
               </div>
 
-              <div>
-                <label className="mb-1 block font-mono text-[10px] text-zinc-500">Comm ($/lot)</label>
-                <input
-                  type="number"
-                  step="0.5"
-                  min="0"
-                  max="20"
-                  value={commissionPerLot}
-                  onChange={(e) => setCommissionPerLot(Number(e.target.value))}
-                  className="w-full rounded-2xl border border-white/10 bg-black/45 px-3 py-1.5 font-mono text-xs text-zinc-100 tabular-nums outline-none focus:border-violet-300/50"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block font-mono text-[10px] text-zinc-500">Comm (bps)</label>
-                <input
-                  type="number"
-                  step="0.1"
-                  min="0"
-                  max="5"
-                  value={commissionBps}
-                  onChange={(e) => setCommissionBps(Number(e.target.value))}
-                  className="w-full rounded-2xl border border-white/10 bg-black/45 px-3 py-1.5 font-mono text-xs text-zinc-100 tabular-nums outline-none focus:border-violet-300/50"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block font-mono text-[10px] text-zinc-500">Risk / Trade %</label>
-                <input
-                  type="number"
-                  step="0.25"
-                  min="0.1"
-                  max="2"
-                  value={riskPerTradePct}
-                  onChange={(e) => setRiskPerTradePct(Number(e.target.value))}
-                  className="w-full rounded-2xl border border-white/10 bg-black/45 px-3 py-1.5 font-mono text-xs text-zinc-100 tabular-nums outline-none focus:border-violet-300/50"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block font-mono text-[10px] text-zinc-500">Daily Lockout %</label>
-                <input
-                  type="number"
-                  step="0.5"
-                  min="0.5"
-                  max="25"
-                  value={dailyLockoutPct}
-                  onChange={(e) => setDailyLockoutPct(Number(e.target.value))}
-                  className="w-full rounded-2xl border border-white/10 bg-black/45 px-3 py-1.5 font-mono text-xs text-zinc-100 tabular-nums outline-none focus:border-violet-300/50"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block font-mono text-[10px] text-zinc-500">Max Overall DD %</label>
-                <input
-                  type="number"
-                  step="1"
-                  min="1"
-                  max="80"
-                  placeholder="Off"
-                  value={maxOverallDdPct}
-                  onChange={(e) => setMaxOverallDdPct(e.target.value)}
-                  className="w-full rounded-2xl border border-white/10 bg-black/45 px-3 py-1.5 font-mono text-xs text-zinc-100 tabular-nums outline-none focus:border-violet-300/50"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block font-mono text-[10px] text-zinc-500">Max Trades / Day</label>
-                <input
-                  type="number"
-                  min="1"
-                  max="100"
-                  placeholder="Unlimited"
-                  value={maxDailyTrades}
-                  onChange={(e) => setMaxDailyTrades(e.target.value)}
-                  className="w-full rounded-2xl border border-white/10 bg-black/45 px-3 py-1.5 font-mono text-xs text-zinc-100 tabular-nums outline-none focus:border-violet-300/50"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block font-mono text-[10px] text-zinc-500">Max Lot Cap</label>
-                <input
-                  type="number"
-                  step="0.5"
-                  min="0.01"
-                  placeholder="Margin cap"
-                  value={maxLotSize}
-                  onChange={(e) => setMaxLotSize(e.target.value)}
-                  className="w-full rounded-2xl border border-white/10 bg-black/45 px-3 py-1.5 font-mono text-xs text-zinc-100 tabular-nums outline-none focus:border-violet-300/50"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block font-mono text-[10px] text-zinc-500">Daily DD Basis</label>
-                <select
-                  value={dailyBasis}
-                  onChange={(e) => setDailyBasis(e.target.value as "equity" | "balance")}
-                  className="w-full rounded-2xl border border-white/10 bg-black/45 px-2.5 py-1.5 font-mono text-xs text-zinc-100 outline-none focus:border-violet-300/50"
+              <div className="space-y-2 pt-1">
+                <button
+                  type="button"
+                  disabled={runningAction !== null}
+                  onClick={() => void runBacktestWithStrategy()}
+                  className="flex w-full items-center justify-center gap-2 rounded-[6px] bg-[#f3f4f6] px-4 py-2 text-[13px] font-medium text-[#08090a] transition-colors hover:bg-white disabled:opacity-45"
                 >
-                  <option value="equity" className="bg-[#0D0A18]">Equity</option>
-                  <option value="balance" className="bg-[#0D0A18]">Balance</option>
-                </select>
+                  {runningAction === "backtest" ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Play className="h-3.5 w-3.5" />
+                  )}
+                  <span>
+                    {runningAction === "backtest" ? "Replaying Bars…" : "Run Backtest"}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={runningAction !== null}
+                  onClick={() => void handleRunWalkForward()}
+                  className="flex w-full items-center justify-center gap-2 rounded-[6px] border border-[#22252b] bg-[#141619] px-4 py-2 text-[12px] font-medium text-[#d0d6e0] transition-colors hover:border-[#313640] hover:text-white disabled:opacity-45"
+                >
+                  {runningAction === "walk_forward" ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <GitBranch className="h-3.5 w-3.5 text-[#5e6ad2]" />
+                  )}
+                  <span>
+                    {runningAction === "walk_forward"
+                      ? "Validating Folds…"
+                      : "Run Walk-Forward"}
+                  </span>
+                </button>
               </div>
-            </div>
-
-            <div className="mt-3.5 space-y-2 border-t border-white/8 pt-3 text-xs text-zinc-300">
-              <label className="flex cursor-pointer items-center justify-between">
-                <span>Trailing Overall Drawdown</span>
-                <input
-                  type="checkbox"
-                  checked={trailingDrawdown}
-                  onChange={(e) => setTrailingDrawdown(e.target.checked)}
-                  className="h-3.5 w-3.5 accent-violet-400"
-                />
-              </label>
-              <label className="flex cursor-pointer items-center justify-between">
-                <span>Overnight Rollover Swap</span>
-                <input
-                  type="checkbox"
-                  checked={swapEnabled}
-                  onChange={(e) => setSwapEnabled(e.target.checked)}
-                  className="h-3.5 w-3.5 accent-violet-400"
-                />
-              </label>
-              <label className="flex cursor-pointer items-center justify-between">
-                <span>IANA Session Filter</span>
-                <input
-                  type="checkbox"
-                  checked={sessionFilter}
-                  onChange={(e) => setSessionFilter(e.target.checked)}
-                  className="h-3.5 w-3.5 accent-violet-400"
-                />
-              </label>
-              <label className="flex cursor-pointer items-center justify-between">
-                <span>Offline Synthetic Dry-Run</span>
-                <input
-                  type="checkbox"
-                  checked={dryRun}
-                  onChange={(e) => setDryRun(e.target.checked)}
-                  className="h-3.5 w-3.5 accent-amber-300"
-                />
-              </label>
-            </div>
-
-            <div className="mt-4 grid grid-cols-1 gap-2">
-              <button
-                type="button"
-                disabled={runningAction !== null}
-                onClick={() => void runBacktestWithStrategy()}
-                className="inline-flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-violet-500 via-indigo-500 to-purple-500 px-4 py-2.5 text-xs font-semibold text-white shadow-[0_0_28px_rgba(139,92,246,0.45)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
-              >
-                {runningAction === "backtest" ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Play className="h-3.5 w-3.5 fill-white" />
-                )}
-                <span>{runningAction === "backtest" ? "Running Backtest…" : "Run Backtest"}</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={runningAction !== null}
-                onClick={() => void handleRunWalkForward()}
-                className="inline-flex items-center justify-center gap-2 rounded-full border border-white/15 bg-white/[0.06] px-4 py-2.5 text-xs font-semibold text-white transition hover:border-violet-300/50 hover:bg-violet-400/15 disabled:cursor-not-allowed disabled:opacity-45"
-              >
-                {runningAction === "walk_forward" ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <GitBranch className="h-3.5 w-3.5 text-violet-300" />
-                )}
-                <span>
-                  {runningAction === "walk_forward" ? "Running Walk-Forward…" : "Run Walk-Forward"}
-                </span>
-              </button>
             </div>
           </div>
 
-          {/* Saved Runs List */}
-          <div className="liquid-glass rounded-[28px] p-5">
-            <div className="mb-3.5 flex items-center justify-between">
-              <div className="flex items-center gap-2 text-sm font-semibold text-white">
-                <History className="h-4 w-4 text-violet-300" />
+          {/* Dense Saved Runs Panel */}
+          <div className="qb-panel overflow-hidden">
+            <div className="flex items-center justify-between border-b border-[#22252b] bg-[#141619] px-4 py-2.5">
+              <div className="flex items-center gap-2 text-[12px] font-medium text-[#f3f4f6]">
+                <History className="h-3.5 w-3.5 text-[#8a92a0]" />
                 <span>Saved Runs</span>
               </div>
-              <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 font-mono text-[10px] text-zinc-400">
-                {runs.length}
-              </span>
+              <span className="font-mono text-[11px] text-[#68707d]">{runs.length}</span>
             </div>
 
             {runs.length === 0 ? (
-              <p className="rounded-2xl border border-dashed border-white/10 p-4 text-center text-xs text-zinc-500">
-                No runs saved yet. Click <span className="text-white">Run Backtest</span> to begin.
+              <p className="p-4 text-center text-[12px] text-[#68707d]">
+                No runs saved yet. Click Run Backtest to begin.
               </p>
             ) : (
-              <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+              <div className="max-h-72 divide-y divide-[#22252b] overflow-y-auto">
                 {runs.map((r) => {
                   const active = r.run_id === selectedRunId;
                   const pos = r.metrics.total_return_pct >= 0;
@@ -847,36 +808,32 @@ export default function WorkbenchView() {
                       key={r.run_id}
                       type="button"
                       onClick={() => void loadRunDetail(r.run_id)}
-                      className={`flex w-full items-center justify-between gap-2 rounded-2xl border p-3 text-left transition ${
+                      className={`flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left transition-colors ${
                         active
-                          ? "border-violet-300/50 bg-violet-500/18 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]"
-                          : "border-white/8 bg-white/[0.025] hover:border-white/20 hover:bg-white/[0.05]"
+                          ? "bg-[#1b1e23]"
+                          : "bg-[#0f1012] hover:bg-[#141619]"
                       }`}
                     >
                       <div className="min-w-0">
-                        <div className="truncate font-mono text-xs font-semibold text-white">
-                          {r.symbol} &bull; {r.timeframe}
-                        </div>
-                        <div className="mt-1 flex items-center gap-1.5">
+                        <div className="flex items-center gap-2 font-mono text-[12px] font-medium text-[#f3f4f6]">
                           <span
-                            className={`rounded-md px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase ${
-                              r.run_type === "walk_forward"
-                                ? "bg-violet-300/90 text-zinc-950"
-                                : "bg-amber-200/90 text-zinc-950"
+                            className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                              active ? "bg-[#5e6ad2]" : "bg-[#313640]"
                             }`}
-                          >
-                            {r.strategy_name}
+                          />
+                          <span className="truncate">
+                            {r.symbol} · {r.timeframe}
                           </span>
-                          <span className="font-mono text-[10px] text-zinc-400">
-                            SR {r.metrics.sharpe_ratio.toFixed(2)}
-                          </span>
+                        </div>
+                        <div className="mt-0.5 flex items-center gap-2 pl-3.5 font-mono text-[10px] text-[#68707d]">
+                          <span className="truncate">{r.strategy_name}</span>
+                          <span>·</span>
+                          <span>SR {r.metrics.sharpe_ratio.toFixed(2)}</span>
                         </div>
                       </div>
                       <span
-                        className={`shrink-0 rounded-xl border px-2.5 py-1.5 font-mono text-xs font-semibold tabular-nums ${
-                          pos
-                            ? "border-emerald-300/30 bg-emerald-400/12 text-emerald-200"
-                            : "border-rose-400/30 bg-rose-500/12 text-rose-200"
+                        className={`shrink-0 font-mono text-[12px] font-medium tabular-nums ${
+                          pos ? "text-[#0ecb81]" : "text-[#f6465d]"
                         }`}
                       >
                         {pos ? "+" : ""}
@@ -890,153 +847,124 @@ export default function WorkbenchView() {
           </div>
         </aside>
 
-        {/* Main Liquid Glass Fintech Canvas (Expanded Charts First + AI Agent + Prop Firm Lab + Journal) */}
-        <main className="min-w-0 space-y-5 lg:col-span-9">
+        {/* Main Institutional Research Canvas */}
+        <main className="min-w-0 space-y-4 lg:col-span-9">
           {errorMsg && (
-            <div className="flex items-start gap-3 rounded-[24px] border border-rose-400/35 bg-rose-500/12 p-4 text-xs text-rose-100 backdrop-blur-xl">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-300" />
+            <div className="flex items-start gap-2.5 rounded-[6px] border border-[#f6465d]/35 bg-[#f6465d]/10 px-4 py-3 text-[12px] text-[#f3f4f6]">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#f6465d]" />
               <div>
-                <div className="font-semibold text-rose-200">Workbench Notice</div>
-                <p className="mt-0.5">{errorMsg}</p>
+                <div className="font-medium text-[#f6465d]">Workbench Notice</div>
+                <p className="mt-0.5 text-[#d0d6e0]">{errorMsg}</p>
               </div>
             </div>
           )}
 
           {bootLoading || detailLoading ? (
-            <div className="liquid-glass flex min-h-[520px] flex-col items-center justify-center rounded-[28px] text-zinc-400">
-              <Loader2 className="h-7 w-7 animate-spin text-violet-300" />
-              <p className="mt-3 font-mono text-xs">Loading Parquet bars &amp; telemetry…</p>
+            <div className="qb-panel flex min-h-[520px] flex-col items-center justify-center text-[#68707d]">
+              <Loader2 className="h-6 w-6 animate-spin text-[#5e6ad2]" />
+              <p className="mt-3 font-mono text-[12px]">Loading Parquet bars &amp; telemetry…</p>
             </div>
           ) : !runDetail ? (
-            <div className="liquid-glass flex min-h-[420px] flex-col items-center justify-center rounded-[28px] p-8 text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-violet-300/30 bg-violet-400/15 text-violet-200">
-                <Activity className="h-6 w-6" />
-              </div>
-              <h2 className="mt-4 text-lg font-semibold text-white">
-                Ready for your first live CFD replay
-              </h2>
-              <p className="mt-2 max-w-md text-sm text-zinc-400">
-                Choose your CFD leverage, timeframe (5m–1D), and risk parameters on the left, then
-                run a live backtest across your 2-year Massive Parquet dataset.
+            <div className="qb-panel flex min-h-[420px] flex-col items-center justify-center p-8 text-center">
+              <Activity className="h-7 w-7 text-[#313640]" />
+              <h2 className="mt-3 text-[16px] font-medium text-[#f3f4f6]">No Backtest Selected</h2>
+              <p className="mt-1.5 max-w-md text-[13px] text-[#8a92a0]">
+                Ask the Strategy Agent above to design and backtest a strategy, or click{" "}
+                <strong className="text-[#f3f4f6]">Run Backtest</strong> on the left rail.
               </p>
-              <button
-                type="button"
-                onClick={() => void runBacktestWithStrategy()}
-                disabled={runningAction !== null}
-                className="mt-6 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-violet-500 to-indigo-500 px-6 py-2.5 text-sm font-semibold text-white shadow-[0_0_28px_rgba(139,92,246,0.45)] transition hover:brightness-110"
-              >
-                <Play className="h-4 w-4 fill-white" />
-                <span>
-                  Run {symbol} {timeframe.toUpperCase()} Backtest
-                </span>
-              </button>
             </div>
           ) : (
             <>
-              {/* Hero Bento KPI Strip */}
-              <div className="liquid-glass rounded-[28px] p-5">
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-white/8 pb-3">
+              {/* Unified Hairline-Divided KPI Bar (Linear / Bloomberg Style) */}
+              <div id="workbench-kpis" className="qb-panel overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#22252b] bg-[#141619] px-4 py-2 font-mono text-[11px]">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="break-all font-mono text-xs font-semibold text-white">
-                      {runDetail.run_id}
+                    <span className="font-medium text-[#f3f4f6]">{runDetail.run_id}</span>
+                    <span className="rounded-[4px] border border-[#22252b] bg-[#0f1012] px-1.5 py-0.5 text-[10px] text-[#a1a7b3] uppercase">
+                      {runDetail.metadata.run_type}
                     </span>
                     <span
-                      className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase ${
-                        runDetail.metadata.run_type === "walk_forward"
-                          ? "bg-violet-300 text-zinc-950"
-                          : "bg-white/10 text-zinc-200"
-                      }`}
-                    >
-                      {runDetail.metadata.run_type === "walk_forward"
-                        ? "Walk-Forward OOS"
-                        : "Backtest"}
-                    </span>
-                    <span
-                      className={`rounded-full border px-2.5 py-0.5 font-mono text-[10px] uppercase ${
+                      className={`rounded-[4px] border px-1.5 py-0.5 text-[10px] uppercase ${
                         runDetail.metadata.data_source.startsWith("massive_")
-                          ? "border-emerald-300/35 bg-emerald-400/12 text-emerald-200"
-                          : "border-amber-300/30 bg-amber-300/10 text-amber-200"
+                          ? "border-[#0ecb81]/25 bg-[#0ecb81]/10 text-[#0ecb81]"
+                          : "border-[#f0b90b]/30 bg-[#f0b90b]/10 text-[#f0b90b]"
                       }`}
                     >
                       {runDetail.metadata.data_source}
                     </span>
-                    <span className="rounded-full border border-violet-300/25 bg-violet-400/12 px-2.5 py-0.5 font-mono text-[10px] text-violet-200">
-                      1:{runDetail.metrics.leverage_used ?? leverage} Leverage
-                    </span>
+                    {runDetail.metrics.leverage_used !== undefined && (
+                      <span className="text-[#a1a7b3]">
+                        1:{runDetail.metrics.leverage_used} Leverage
+                      </span>
+                    )}
                   </div>
-                  <div className="font-mono text-[11px] text-zinc-500">
-                    Peak Margin {(runDetail.metrics.peak_margin_used_pct ?? 0).toFixed(1)}% &bull;
-                    SHA {runDetail.metadata.git_sha}
+                  <div className="text-[#68707d]">
+                    Peak Margin {(runDetail.metrics.peak_margin_used_pct ?? 0).toFixed(1)}% ·
+                    SHA {runDetail.metadata.git_sha.slice(0, 7)}
                   </div>
                 </div>
 
-                <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-5">
-                  <div className="rounded-2xl border border-white/8 bg-white/[0.025] p-4 transition hover:border-violet-300/35">
-                    <div className="text-xs text-zinc-400">Final Equity</div>
-                    <div className="mt-1.5 text-2xl font-semibold tracking-tight text-white tabular-nums">
+                <div className="grid grid-cols-2 divide-x divide-y divide-[#22252b] sm:grid-cols-5 sm:divide-y-0">
+                  <div className="p-4">
+                    <div className="text-[11px] font-medium text-[#68707d]">Final Equity</div>
+                    <div className="mt-1 font-mono text-[20px] font-medium text-[#f3f4f6] tabular-nums">
                       {formatCurrency(runDetail.metrics.final_equity_usd)}
                     </div>
-                    <div className="mt-2 flex items-center gap-1.5">
-                      <span
-                        className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums ${
-                          runDetail.metrics.total_return_pct >= 0
-                            ? "bg-emerald-300 text-zinc-950"
-                            : "bg-rose-400 text-zinc-950"
-                        }`}
-                      >
-                        <ArrowUpRight className="h-3 w-3" />
-                        {runDetail.metrics.total_return_pct >= 0 ? "+" : ""}
-                        {runDetail.metrics.total_return_pct.toFixed(2)}%
-                      </span>
-                      <span className="font-mono text-[10px] text-zinc-500">Net Return</span>
+                    <div
+                      className={`mt-1 font-mono text-[11px] tabular-nums ${
+                        runDetail.metrics.total_return_pct >= 0
+                          ? "text-[#0ecb81]"
+                          : "text-[#f6465d]"
+                      }`}
+                    >
+                      {runDetail.metrics.total_return_pct >= 0 ? "+" : ""}
+                      {runDetail.metrics.total_return_pct.toFixed(2)}% net return
                     </div>
                   </div>
 
-                  <div className="rounded-2xl border border-white/8 bg-white/[0.025] p-4 transition hover:border-violet-300/35">
-                    <div className="text-xs text-zinc-400">Sharpe Ratio</div>
-                    <div className="mt-1.5 text-2xl font-semibold tracking-tight text-white tabular-nums">
+                  <div className="p-4">
+                    <div className="text-[11px] font-medium text-[#68707d]">Sharpe Ratio</div>
+                    <div className="mt-1 font-mono text-[20px] font-medium text-[#f3f4f6] tabular-nums">
                       {runDetail.metrics.sharpe_ratio.toFixed(2)}
                     </div>
-                    <p className="mt-2 text-[10px] leading-snug text-zinc-500">
-                      {runDetail.metrics.sharpe_annualization_note}
-                    </p>
+                    <div className="mt-1 text-[11px] text-[#68707d]">Annualized daily</div>
                   </div>
 
-                  <div className="rounded-2xl border border-white/8 bg-white/[0.025] p-4 transition hover:border-emerald-300/35">
-                    <div className="text-xs text-zinc-400">Profit Factor</div>
-                    <div className="mt-1.5 text-2xl font-semibold tracking-tight text-white tabular-nums">
+                  <div className="p-4">
+                    <div className="text-[11px] font-medium text-[#68707d]">Profit Factor</div>
+                    <div className="mt-1 font-mono text-[20px] font-medium text-[#f3f4f6] tabular-nums">
                       {runDetail.metrics.profit_factor.toFixed(2)}
                     </div>
-                    <div className="mt-2 inline-flex rounded-full bg-violet-300/20 px-2 py-0.5 font-mono text-[10px] text-violet-200 tabular-nums">
-                      Win {runDetail.metrics.win_rate_pct.toFixed(1)}%
+                    <div className="mt-1 font-mono text-[11px] text-[#a1a7b3] tabular-nums">
+                      Win rate {runDetail.metrics.win_rate_pct.toFixed(1)}%
                     </div>
                   </div>
 
-                  <div className="rounded-2xl border border-white/8 bg-white/[0.025] p-4 transition hover:border-amber-300/35">
-                    <div className="text-xs text-zinc-400">Max Drawdown</div>
-                    <div className="mt-1.5 text-2xl font-semibold tracking-tight text-rose-300 tabular-nums">
-                      -{runDetail.metrics.max_drawdown_pct.toFixed(2)}%
+                  <div className="p-4">
+                    <div className="text-[11px] font-medium text-[#68707d]">Max Drawdown</div>
+                    <div className="mt-1 font-mono text-[20px] font-medium text-[#f6465d] tabular-nums">
+                      -{Math.abs(runDetail.metrics.max_drawdown_pct).toFixed(2)}%
                     </div>
-                    <div className="mt-2 font-mono text-[10px] text-zinc-500">
-                      Daily Max -{(runDetail.metrics.max_daily_loss_pct_observed ?? 0).toFixed(2)}%
-                      &bull; Lockouts {runDetail.metrics.daily_lockout_triggers}
+                    <div className="mt-1 font-mono text-[11px] text-[#68707d] tabular-nums">
+                      Daily -{Math.abs(runDetail.metrics.max_daily_loss_pct_observed ?? 0).toFixed(2)}% ·{" "}
+                      {runDetail.metrics.daily_lockout_triggers} lockouts
                     </div>
                   </div>
 
-                  <div className="rounded-2xl border border-white/8 bg-white/[0.025] p-4 transition hover:border-cyan-300/35">
-                    <div className="text-xs text-zinc-400">Executed Trades</div>
-                    <div className="mt-1.5 text-2xl font-semibold tracking-tight text-white tabular-nums">
+                  <div className="col-span-2 p-4 sm:col-span-1">
+                    <div className="text-[11px] font-medium text-[#68707d]">Executed Trades</div>
+                    <div className="mt-1 font-mono text-[20px] font-medium text-[#f3f4f6] tabular-nums">
                       {runDetail.metrics.trade_count}
                     </div>
-                    <div className="mt-2 font-mono text-[10px] text-zinc-500 tabular-nums">
-                      Spd {formatCurrency(runDetail.metrics.total_spread_cost_usd)} &bull; Comm{" "}
+                    <div className="mt-1 font-mono text-[11px] text-[#68707d] tabular-nums">
+                      Spd {formatCurrency(runDetail.metrics.total_spread_cost_usd)} · Comm{" "}
                       {formatCurrency(runDetail.metrics.total_commission_usd)}
                     </div>
                   </div>
                 </div>
               </div>
 
-              {/* Commanding 520px Full-Width Chart with Interactive 5m / 15m / 1H / 4H / 1D Switcher */}
+              {/* Commanding 520px Full-Width Chart */}
               <WorkbenchCharts
                 symbol={runDetail.metadata.symbol}
                 timeframe={chartTimeframe}
@@ -1054,7 +982,7 @@ export default function WorkbenchView() {
             </>
           )}
 
-          {/* Prop Firm Challenge Simulator & Pass-Probability Predictor */}
+          {/* Prop Firm Challenge Simulator */}
           <PropFirmChallengeCard
             runId={selectedRunId}
             defaultRiskPct={riskPerTradePct}
@@ -1063,59 +991,54 @@ export default function WorkbenchView() {
 
           {/* Walk-Forward Fold Breakdown */}
           {runDetail?.metrics.folds && runDetail.metrics.folds.length > 0 && (
-            <div className="liquid-glass overflow-hidden rounded-[28px]">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/8 px-5 py-3.5">
-                <div className="text-sm font-semibold text-white">
-                  Purged &amp; Embargoed Walk-Forward Folds ({runDetail.metrics.folds.length})
+            <div className="qb-panel overflow-hidden">
+              <div className="flex items-center justify-between border-b border-[#22252b] bg-[#141619] px-4 py-2.5">
+                <div className="flex items-center gap-2 text-[12px] font-medium text-[#f3f4f6]">
+                  <GitBranch className="h-3.5 w-3.5 text-[#5e6ad2]" />
+                  <span>Purged Walk-Forward Folds (Out-of-Sample)</span>
                 </div>
-                <span className="rounded-full bg-violet-300/15 px-3 py-0.5 font-mono text-[10px] text-violet-200">
-                  Out-of-Sample Separate
+                <span className="font-mono text-[11px] text-[#68707d]">
+                  {runDetail.metrics.folds.length} folds
                 </span>
               </div>
               <div className="overflow-x-auto">
-                <table className="w-full text-left font-mono text-xs">
-                  <thead className="border-b border-white/8 bg-white/[0.02] text-[10px] text-zinc-500 uppercase">
+                <table className="w-full min-w-[640px] text-left font-mono text-[11px]">
+                  <thead className="border-b border-[#22252b] bg-[#141619] text-[10px] text-[#68707d] uppercase">
                     <tr>
-                      <th className="px-5 py-3">Fold</th>
-                      <th className="px-4 py-3">Train (Purged)</th>
-                      <th className="px-4 py-3">OOS Test</th>
-                      <th className="px-4 py-3">Purged</th>
-                      <th className="px-4 py-3">Train SR</th>
-                      <th className="px-4 py-3">OOS SR</th>
-                      <th className="px-4 py-3">OOS Return</th>
-                      <th className="px-5 py-3">Trades</th>
+                      <th className="px-4 py-2">Fold</th>
+                      <th className="px-4 py-2">Train Window</th>
+                      <th className="px-4 py-2">OOS Test Window</th>
+                      <th className="px-4 py-2 text-right">OOS Return</th>
+                      <th className="px-4 py-2 text-right">OOS Sharpe</th>
+                      <th className="px-4 py-2 text-right">Trades</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-white/6 tabular-nums">
+                  <tbody className="divide-y divide-[#22252b]">
                     {runDetail.metrics.folds.map((f) => (
-                      <tr key={f.fold_index} className="hover:bg-white/[0.03]">
-                        <td className="px-5 py-3 font-semibold text-violet-300">
-                          #{f.fold_index + 1}
+                      <tr key={f.fold_index} className="hover:bg-[#141619]">
+                        <td className="px-4 py-2 text-[#f3f4f6]">#{f.fold_index}</td>
+                        <td className="px-4 py-2 text-[#8a92a0]">
+                          {f.train_start_utc.slice(0, 10)} → {f.train_end_utc.slice(0, 10)}
                         </td>
-                        <td className="px-4 py-3 text-zinc-400">
-                          {f.train_start_utc.slice(0, 10)} &rarr; {f.train_end_utc.slice(0, 10)}
-                        </td>
-                        <td className="px-4 py-3 text-zinc-200">
-                          {f.test_start_utc.slice(0, 10)} &rarr; {f.test_end_utc.slice(0, 10)}
-                        </td>
-                        <td className="px-4 py-3 text-amber-200">{f.purged_train_trades}</td>
-                        <td className="px-4 py-3 text-zinc-400">
-                          {f.train_metrics.sharpe_ratio.toFixed(2)}
-                        </td>
-                        <td className="px-4 py-3 font-semibold text-white">
-                          {f.oos_metrics.sharpe_ratio.toFixed(2)}
+                        <td className="px-4 py-2 text-[#a1a7b3]">
+                          {f.test_start_utc.slice(0, 10)} → {f.test_end_utc.slice(0, 10)}
                         </td>
                         <td
-                          className={`px-4 py-3 font-semibold ${
+                          className={`px-4 py-2 text-right tabular-nums ${
                             f.oos_metrics.total_return_pct >= 0
-                              ? "text-emerald-300"
-                              : "text-rose-300"
+                              ? "text-[#0ecb81]"
+                              : "text-[#f6465d]"
                           }`}
                         >
                           {f.oos_metrics.total_return_pct >= 0 ? "+" : ""}
                           {f.oos_metrics.total_return_pct.toFixed(2)}%
                         </td>
-                        <td className="px-5 py-3 text-zinc-300">{f.oos_metrics.trade_count}</td>
+                        <td className="px-4 py-2 text-right text-[#f3f4f6] tabular-nums">
+                          {f.oos_metrics.sharpe_ratio.toFixed(2)}
+                        </td>
+                        <td className="px-4 py-2 text-right text-[#a1a7b3] tabular-nums">
+                          {f.oos_metrics.trade_count}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -1124,95 +1047,104 @@ export default function WorkbenchView() {
             </div>
           )}
 
-          {/* Trade Journal Liquid Glass Table */}
+          {/* Institutional Trade Journal Table */}
           {runDetail && (
-            <div id="workbench-journal" className="liquid-glass overflow-hidden rounded-[28px]">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/8 px-5 py-3.5">
-                <div className="text-sm font-semibold text-white">
-                  Trade Journal{" "}
-                  <span className="font-mono text-xs text-zinc-400">
-                    ({filteredTrades.length})
+            <div id="workbench-journal" className="qb-panel min-w-0 overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#22252b] bg-[#141619] px-4 py-2.5">
+                <div className="flex items-center gap-2">
+                  <span className="text-[13px] font-medium text-[#f3f4f6]">Trade Journal</span>
+                  <span className="font-mono text-[11px] text-[#68707d]">
+                    {filteredTrades.length} fills
                   </span>
                 </div>
-                <div className="inline-flex rounded-full border border-white/10 bg-black/40 p-0.5 font-mono text-[11px]">
-                  {(["all", "long", "short"] as const).map((f) => (
+                <div className="inline-flex items-center rounded-[6px] border border-[#22252b] bg-[#0f1012] p-0.5 font-mono text-[11px]">
+                  {(["all", "long", "short"] as const).map((side) => (
                     <button
-                      key={f}
+                      key={side}
                       type="button"
-                      onClick={() => setTradeFilter(f)}
-                      className={`rounded-full px-3 py-1 uppercase transition ${
-                        tradeFilter === f
-                          ? "bg-white text-zinc-950 font-semibold"
-                          : "text-zinc-400 hover:text-white"
+                      onClick={() => setTradeFilter(side)}
+                      className={`rounded-[4px] px-2.5 py-0.5 capitalize transition-colors ${
+                        tradeFilter === side
+                          ? "bg-[#f3f4f6] font-medium text-[#08090a]"
+                          : "text-[#8a92a0] hover:text-[#f3f4f6]"
                       }`}
                     >
-                      {f}
+                      {side}
                     </button>
                   ))}
                 </div>
               </div>
 
               {filteredTrades.length === 0 ? (
-                <div className="p-8 text-center font-mono text-xs text-zinc-500">
+                <div className="p-8 text-center text-[12px] text-[#68707d]">
                   No trades recorded for this filter.
                 </div>
               ) : (
                 <div className="max-h-96 overflow-auto">
-                  <table className="w-full text-left font-mono text-xs">
-                    <thead className="sticky top-0 border-b border-white/8 bg-[#0B0815]/95 text-[10px] text-zinc-500 uppercase backdrop-blur-md">
+                  <table className="w-full min-w-[780px] text-left font-mono text-[11px]">
+                    <thead className="sticky top-0 border-b border-[#22252b] bg-[#141619] text-[10px] text-[#68707d] uppercase">
                       <tr>
-                        <th className="px-4 py-3">ID</th>
-                        <th className="px-4 py-3">Side</th>
-                        <th className="px-4 py-3">Lots</th>
-                        <th className="px-4 py-3">Entry (UTC)</th>
-                        <th className="px-4 py-3">Exit (UTC)</th>
-                        <th className="px-4 py-3">Entry Fill</th>
-                        <th className="px-4 py-3">Exit Fill</th>
-                        <th className="px-4 py-3">Costs</th>
-                        <th className="px-4 py-3">Net P&amp;L</th>
-                        <th className="px-4 py-3">Exit</th>
+                        <th className="px-4 py-2.5">ID</th>
+                        <th className="px-4 py-2.5">Side</th>
+                        <th className="px-4 py-2.5">Entry (UTC)</th>
+                        <th className="px-4 py-2.5">Exit (UTC)</th>
+                        <th className="px-4 py-2.5 text-right">Lots</th>
+                        <th className="px-4 py-2.5 text-right">Entry</th>
+                        <th className="px-4 py-2.5 text-right">Exit</th>
+                        <th className="px-4 py-2.5 text-right">Costs</th>
+                        <th className="px-4 py-2.5 text-right">Net P&amp;L</th>
+                        <th className="px-4 py-2.5">Exit Reason</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-white/6 tabular-nums">
-                      {filteredTrades.map((t) => (
-                        <tr key={t.trade_id} className="hover:bg-white/[0.03]">
-                          <td className="px-4 py-2.5 text-zinc-400">{t.trade_id}</td>
-                          <td className="px-4 py-2.5">
-                            <span
-                              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
-                                t.side === "long"
-                                  ? "bg-emerald-300/20 text-emerald-200"
-                                  : "bg-rose-400/20 text-rose-200"
+                    <tbody className="divide-y divide-[#22252b]">
+                      {filteredTrades.slice(0, 200).map((t) => {
+                        const win = t.net_pnl_usd >= 0;
+                        const totalCost =
+                          t.spread_cost_usd + t.slippage_cost_usd + t.commission_usd + t.swap_usd;
+                        return (
+                          <tr key={t.trade_id} className="hover:bg-[#141619]">
+                            <td className="px-4 py-2 text-[#68707d]">{t.trade_id}</td>
+                            <td className="px-4 py-2">
+                              <span
+                                className={`rounded-[3px] px-1.5 py-0.5 text-[10px] uppercase ${
+                                  t.side === "long"
+                                    ? "bg-[#0ecb81]/12 text-[#0ecb81]"
+                                    : "bg-[#f6465d]/12 text-[#f6465d]"
+                                }`}
+                              >
+                                {t.side}
+                              </span>
+                            </td>
+                            <td className="px-4 py-2 text-[#a1a7b3] tabular-nums">
+                              {t.entry_time_utc.replace("T", " ").slice(0, 16)}
+                            </td>
+                            <td className="px-4 py-2 text-[#a1a7b3] tabular-nums">
+                              {t.exit_time_utc.replace("T", " ").slice(0, 16)}
+                            </td>
+                            <td className="px-4 py-2 text-right text-[#f3f4f6] tabular-nums">
+                              {t.lots.toFixed(2)}
+                            </td>
+                            <td className="px-4 py-2 text-right text-[#d0d6e0] tabular-nums">
+                              {t.entry_price.toFixed(4)}
+                            </td>
+                            <td className="px-4 py-2 text-right text-[#d0d6e0] tabular-nums">
+                              {t.exit_price.toFixed(4)}
+                            </td>
+                            <td className="px-4 py-2 text-right text-[#68707d] tabular-nums">
+                              {formatCurrency(totalCost)}
+                            </td>
+                            <td
+                              className={`px-4 py-2 text-right font-medium tabular-nums ${
+                                win ? "text-[#0ecb81]" : "text-[#f6465d]"
                               }`}
                             >
-                              {t.side}
-                            </span>
-                          </td>
-                          <td className="px-4 py-2.5 text-zinc-200">{t.lots.toFixed(2)}</td>
-                          <td className="px-4 py-2.5 text-zinc-400">
-                            {t.entry_time_utc.replace("T", " ").slice(0, 16)}
-                          </td>
-                          <td className="px-4 py-2.5 text-zinc-400">
-                            {t.exit_time_utc.replace("T", " ").slice(0, 16)}
-                          </td>
-                          <td className="px-4 py-2.5 text-zinc-200">{t.entry_price.toFixed(4)}</td>
-                          <td className="px-4 py-2.5 text-zinc-200">{t.exit_price.toFixed(4)}</td>
-                          <td className="px-4 py-2.5 text-zinc-400">
-                            {formatCurrency(
-                              t.spread_cost_usd + t.slippage_cost_usd + t.commission_usd
-                            )}
-                          </td>
-                          <td
-                            className={`px-4 py-2.5 font-semibold ${
-                              t.net_pnl_usd >= 0 ? "text-emerald-300" : "text-rose-300"
-                            }`}
-                          >
-                            {t.net_pnl_usd >= 0 ? "+" : ""}
-                            {formatCurrency(t.net_pnl_usd)}
-                          </td>
-                          <td className="px-4 py-2.5 text-zinc-400">{t.exit_reason}</td>
-                        </tr>
-                      ))}
+                              {win ? "+" : ""}
+                              {formatCurrency(t.net_pnl_usd)}
+                            </td>
+                            <td className="px-4 py-2 text-[#8a92a0]">{t.exit_reason}</td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

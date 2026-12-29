@@ -1,16 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import {
-  Award,
-  CheckCircle2,
-  Loader2,
-  Play,
-  ShieldAlert,
-  ShieldCheck,
-  Sparkles,
-  Target,
-} from "lucide-react";
+import { AlertTriangle, CheckCircle2, Loader2, Shield, Trophy } from "lucide-react";
 import { evaluatePropFirmApi } from "@/lib/api";
 import type { PropFirmConfig, PropFirmEvaluationResult } from "@/lib/types";
 
@@ -20,567 +11,484 @@ interface PropFirmChallengeCardProps {
   defaultLeverage: number;
 }
 
-const PROP_PRESETS: Record<string, PropFirmConfig> = {
-  ftmo_2step: {
-    preset_name: "FTMO 2-Step ($100k)",
+const PRESETS: Record<string, Omit<PropFirmConfig, "risk_per_trade_pct" | "leverage">> = {
+  "FTMO 2-Step": {
+    preset_name: "FTMO 2-Step",
     account_size_usd: 100000,
     steps: 2,
-    phase1_target_pct: 10,
-    phase2_target_pct: 5,
-    max_daily_loss_pct: 5,
-    max_overall_loss_pct: 10,
+    phase1_target_pct: 10.0,
+    phase2_target_pct: 5.0,
+    max_daily_loss_pct: 5.0,
+    max_overall_loss_pct: 10.0,
     trailing_drawdown: false,
     min_trading_days: 4,
     max_days: 60,
-    leverage: 100,
-    risk_per_trade_pct: 1.0,
     simulations: 2000,
     seed: 42,
   },
-  fundednext_1step: {
-    preset_name: "1-Step Stellar ($100k)",
+  "1-Step Trailing": {
+    preset_name: "1-Step Trailing",
     account_size_usd: 100000,
     steps: 1,
-    phase1_target_pct: 10,
-    phase2_target_pct: 0,
-    max_daily_loss_pct: 4,
-    max_overall_loss_pct: 6,
-    trailing_drawdown: true,
-    min_trading_days: 5,
-    max_days: 60,
-    leverage: 30,
-    risk_per_trade_pct: 0.75,
-    simulations: 2000,
-    seed: 42,
-  },
-  apex_trailing: {
-    preset_name: "Trailing Eval ($50k)",
-    account_size_usd: 50000,
-    steps: 1,
-    phase1_target_pct: 6,
-    phase2_target_pct: 0,
-    max_daily_loss_pct: 3,
-    max_overall_loss_pct: 5,
+    phase1_target_pct: 10.0,
+    phase2_target_pct: 0.0,
+    max_daily_loss_pct: 4.0,
+    max_overall_loss_pct: 6.0,
     trailing_drawdown: true,
     min_trading_days: 3,
     max_days: 45,
-    leverage: 50,
-    risk_per_trade_pct: 0.75,
+    simulations: 2000,
+    seed: 42,
+  },
+  "$50k Eval": {
+    preset_name: "$50k Eval",
+    account_size_usd: 50000,
+    steps: 2,
+    phase1_target_pct: 8.0,
+    phase2_target_pct: 5.0,
+    max_daily_loss_pct: 4.0,
+    max_overall_loss_pct: 8.0,
+    trailing_drawdown: false,
+    min_trading_days: 3,
+    max_days: 45,
     simulations: 2000,
     seed: 42,
   },
 };
-
-function SemiCircleGauge({
-  valuePct,
-  rating,
-}: {
-  valuePct: number;
-  rating: PropFirmEvaluationResult["risk_rating"];
-}) {
-  const clamped = Math.max(0, Math.min(100, valuePct));
-  const r = 74;
-  const halfCircumference = Math.PI * r;
-  const dashOffset = halfCircumference * (1 - clamped / 100);
-
-  const badgeTone =
-    rating === "Strong Edge"
-      ? "bg-emerald-300 text-zinc-950"
-      : rating === "Moderate Odds"
-      ? "bg-violet-300 text-zinc-950"
-      : rating === "High Risk"
-      ? "bg-amber-300 text-zinc-950"
-      : "bg-rose-400 text-zinc-950";
-
-  return (
-    <div className="relative flex flex-col items-center justify-center pt-1">
-      <svg viewBox="0 0 180 105" className="h-32 w-52 overflow-visible" role="img" aria-label={`Pass probability ${clamped.toFixed(1)}%`}>
-        <defs>
-          <linearGradient id="propArcGrad" x1="0%" y1="100%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#6366F1" />
-            <stop offset="50%" stopColor="#A855F7" />
-            <stop offset="100%" stopColor="#F0ABFC" />
-          </linearGradient>
-          <filter id="propArcGlow" x="-25%" y="-25%" width="150%" height="150%">
-            <feGaussianBlur stdDeviation="5" result="blur" />
-            <feMerge>
-              <feMergeNode in="blur" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
-          </filter>
-        </defs>
-        {/* Background track */}
-        <path
-          d="M 16 92 A 74 74 0 0 1 164 92"
-          fill="none"
-          stroke="rgba(255,255,255,0.09)"
-          strokeWidth="14"
-          strokeLinecap="round"
-        />
-        {/* Active glowing violet-pink arc */}
-        <path
-          d="M 16 92 A 74 74 0 0 1 164 92"
-          fill="none"
-          stroke="url(#propArcGrad)"
-          strokeWidth="14"
-          strokeLinecap="round"
-          strokeDasharray={halfCircumference}
-          strokeDashoffset={dashOffset}
-          filter="url(#propArcGlow)"
-          style={{ transition: "stroke-dashoffset 0.7s cubic-bezier(0.22, 1, 0.36, 1)" }}
-        />
-      </svg>
-
-      <div className="-mt-12 text-center">
-        <div className="font-mono text-3xl font-bold tracking-tight text-white tabular-nums">
-          {clamped.toFixed(1)}%
-        </div>
-        <div className="mt-0.5 text-[10px] font-mono tracking-wider text-zinc-400 uppercase">
-          Predicted Pass Odds
-        </div>
-        <span
-          className={`mt-2 inline-flex rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase ${badgeTone}`}
-        >
-          {rating}
-        </span>
-      </div>
-    </div>
-  );
-}
 
 export default function PropFirmChallengeCard({
   runId,
   defaultRiskPct,
   defaultLeverage,
 }: PropFirmChallengeCardProps) {
-  const [activePreset, setActivePreset] = useState<string>("ftmo_2step");
-  const [cfg, setCfg] = useState<PropFirmConfig>({
-    ...PROP_PRESETS.ftmo_2step!,
-    risk_per_trade_pct: Math.min(2, Math.max(0.25, defaultRiskPct || 1.0)),
-    leverage: defaultLeverage || 100,
-  });
-  const [result, setResult] = useState<PropFirmEvaluationResult | null>(null);
+  const [preset, setPreset] = useState<string>("FTMO 2-Step");
+  const [accountSize, setAccountSize] = useState<number>(100000);
+  const [steps, setSteps] = useState<1 | 2>(2);
+  const [phase1Target, setPhase1Target] = useState<number>(10.0);
+  const [phase2Target, setPhase2Target] = useState<number>(5.0);
+  const [dailyLossLimit, setDailyLossLimit] = useState<number>(5.0);
+  const [overallLossLimit, setOverallLossLimit] = useState<number>(10.0);
+  const [trailingDd, setTrailingDd] = useState<boolean>(false);
+  const [minDays, setMinDays] = useState<number>(4);
+  const [maxDays, setMaxDays] = useState<number>(60);
+  const [riskPerTrade, setRiskPerTrade] = useState<number>(defaultRiskPct || 1.0);
+
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<PropFirmEvaluationResult | null>(null);
 
-  const runEvaluation = useCallback(
-    async (targetRunId: string, evalCfg: PropFirmConfig) => {
-      setLoading(true);
-      setError(null);
-      try {
-        const res = await evaluatePropFirmApi(targetRunId, evalCfg);
-        setResult(res);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Prop firm simulation failed.");
-      } finally {
-        setLoading(false);
-      }
-    },
-    []
-  );
+  useEffect(() => {
+    setRiskPerTrade(defaultRiskPct || 1.0);
+  }, [defaultRiskPct]);
+
+  const applyPreset = (name: string) => {
+    const p = PRESETS[name];
+    if (!p) return;
+    setPreset(name);
+    setAccountSize(p.account_size_usd);
+    setSteps(p.steps);
+    setPhase1Target(p.phase1_target_pct);
+    setPhase2Target(p.phase2_target_pct);
+    setDailyLossLimit(p.max_daily_loss_pct);
+    setOverallLossLimit(p.max_overall_loss_pct);
+    setTrailingDd(p.trailing_drawdown);
+    setMinDays(p.min_trading_days);
+    setMaxDays(p.max_days);
+  };
+
+  const evaluate = useCallback(async () => {
+    if (!runId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const cfg: PropFirmConfig = {
+        preset_name: preset,
+        account_size_usd: accountSize,
+        steps,
+        phase1_target_pct: phase1Target,
+        phase2_target_pct: steps === 2 ? phase2Target : 0,
+        max_daily_loss_pct: dailyLossLimit,
+        max_overall_loss_pct: overallLossLimit,
+        trailing_drawdown: trailingDd,
+        min_trading_days: minDays,
+        max_days: maxDays,
+        leverage: defaultLeverage || 100,
+        risk_per_trade_pct: riskPerTrade,
+        simulations: 2000,
+        seed: 42,
+      };
+      const res = await evaluatePropFirmApi(runId, cfg);
+      setResult(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Prop firm evaluation failed.");
+    } finally {
+      setLoading(false);
+    }
+  }, [
+    runId,
+    preset,
+    accountSize,
+    steps,
+    phase1Target,
+    phase2Target,
+    dailyLossLimit,
+    overallLossLimit,
+    trailingDd,
+    minDays,
+    maxDays,
+    defaultLeverage,
+    riskPerTrade,
+  ]);
 
   useEffect(() => {
     if (runId) {
-      void runEvaluation(runId, cfg);
+      void evaluate();
+    } else {
+      setResult(null);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [runId]);
+  }, [runId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const applyPreset = (key: string) => {
-    const preset = PROP_PRESETS[key];
-    if (!preset) return;
-    setActivePreset(key);
-    setCfg(preset);
-    if (runId) {
-      void runEvaluation(runId, preset);
-    }
-  };
+  const passPct = result?.pass_probability_pct ?? 0;
+  const clamped = Math.max(0, Math.min(100, passPct));
+  const arcLen = 251.2;
+  const strokeOffset = arcLen - (clamped / 100) * arcLen;
+
+  const ratingAccent =
+    result?.risk_rating === "Strong Edge"
+      ? "#0ecb81"
+      : result?.risk_rating === "Moderate Odds"
+      ? "#5e6ad2"
+      : result?.risk_rating === "High Risk"
+      ? "#f0b90b"
+      : "#f6465d";
 
   return (
     <section
       id="workbench-propfirm"
       aria-label="Prop Firm Challenge Simulator"
-      className="liquid-glass relative min-w-0 overflow-hidden rounded-[28px] p-5"
+      className="qb-panel min-w-0 overflow-hidden"
     >
-      {/* Header & Presets */}
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-white/8 pb-4">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-2xl border border-violet-400/35 bg-gradient-to-br from-violet-500/25 to-fuchsia-500/15 text-violet-200 shadow-[0_0_24px_rgba(139,92,246,0.3)]">
-            <Award className="h-5 w-5" />
-          </div>
+      {/* Header Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#22252b] bg-[#141619] px-4 py-3">
+        <div className="flex items-center gap-2.5">
+          <Trophy className="h-4 w-4 text-[#a1a7b3]" />
           <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-sm font-semibold text-white sm:text-base">
-                Prop Firm Challenge Predictor
-              </h2>
-              <span className="rounded-full border border-violet-300/30 bg-violet-400/12 px-2.5 py-0.5 font-mono text-[10px] text-violet-200">
-                2,000-Path Bootstrap Monte Carlo
-              </span>
-            </div>
-            <p className="mt-0.5 text-xs text-zinc-400">
-              Stress-tests your strategy&rsquo;s empirical trade distribution against prop-firm
-              daily &amp; overall drawdown rules.
+            <h2 className="text-[14px] font-medium text-[#f3f4f6]">
+              Prop Firm Challenge Simulator
+            </h2>
+            <p className="text-[11px] text-[#68707d]">
+              2,000-path Monte Carlo pass probability from empirical trade distribution
             </p>
           </div>
         </div>
 
-        {/* Preset Pills */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          {[
-            { key: "ftmo_2step", label: "FTMO 2-Step" },
-            { key: "fundednext_1step", label: "1-Step Trailing" },
-            { key: "apex_trailing", label: "$50k Eval" },
-          ].map((p) => (
+        <div className="inline-flex items-center rounded-[6px] border border-[#22252b] bg-[#0f1012] p-0.5">
+          {Object.keys(PRESETS).map((name) => (
             <button
-              key={p.key}
+              key={name}
               type="button"
-              onClick={() => applyPreset(p.key)}
-              className={`rounded-full border px-3 py-1 font-mono text-[11px] font-medium transition ${
-                activePreset === p.key
-                  ? "border-violet-300 bg-gradient-to-r from-violet-500 to-indigo-500 text-white shadow-[0_0_20px_rgba(139,92,246,0.4)]"
-                  : "border-white/10 bg-white/[0.03] text-zinc-400 hover:border-white/25 hover:text-white"
+              onClick={() => applyPreset(name)}
+              className={`rounded-[4px] px-2.5 py-1 font-mono text-[11px] transition-colors ${
+                preset === name
+                  ? "bg-[#f3f4f6] font-medium text-[#08090a]"
+                  : "text-[#8a92a0] hover:text-[#f3f4f6]"
               }`}
             >
-              {p.label}
+              {name}
             </button>
           ))}
         </div>
       </div>
 
-      {/* Main Grid: Parameters (Left) + Probability Arc & Analytics (Right) */}
-      <div className="grid gap-5 xl:grid-cols-12">
-        {/* Configurable Challenge Rules */}
-        <div className="space-y-3 xl:col-span-5">
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+      <div className="grid grid-cols-1 divide-y divide-[#22252b] xl:grid-cols-12 xl:divide-x xl:divide-y-0">
+        {/* Left: Rule Configuration */}
+        <div className="space-y-4 p-5 xl:col-span-5">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <div>
-              <label className="mb-1 block font-mono text-[10px] text-zinc-400 uppercase">
-                Account ($)
-              </label>
+              <label className="mb-1 block text-[11px] text-[#8a92a0]">Account ($)</label>
               <input
                 type="number"
                 step="10000"
                 min="5000"
-                value={cfg.account_size_usd}
+                value={accountSize}
                 onChange={(e) => {
-                  setActivePreset("custom");
-                  setCfg({ ...cfg, preset_name: "Custom Challenge", account_size_usd: Number(e.target.value) });
+                  setPreset("Custom");
+                  setAccountSize(Number(e.target.value));
                 }}
-                className="w-full rounded-2xl border border-white/10 bg-black/45 px-3 py-1.5 font-mono text-xs text-white tabular-nums outline-none focus:border-violet-400/60"
+                className="qb-input w-full px-2.5 py-1.5 font-mono text-[12px] tabular-nums"
               />
             </div>
 
             <div>
-              <label className="mb-1 block font-mono text-[10px] text-zinc-400 uppercase">
-                Evaluation
-              </label>
+              <label className="mb-1 block text-[11px] text-[#8a92a0]">Evaluation</label>
               <select
-                value={cfg.steps}
+                value={steps}
                 onChange={(e) => {
-                  setActivePreset("custom");
-                  const s = Number(e.target.value) as 1 | 2;
-                  setCfg({
-                    ...cfg,
-                    preset_name: "Custom Challenge",
-                    steps: s,
-                    phase2_target_pct: s === 1 ? 0 : cfg.phase2_target_pct || 5,
-                  });
+                  setPreset("Custom");
+                  setSteps(Number(e.target.value) as 1 | 2);
                 }}
-                className="w-full rounded-2xl border border-white/10 bg-black/45 px-3 py-1.5 font-mono text-xs text-white outline-none focus:border-violet-400/60"
+                className="qb-input w-full px-2.5 py-1.5 font-mono text-[12px]"
               >
-                <option value={1} className="bg-[#0D0A18]">1-Step</option>
-                <option value={2} className="bg-[#0D0A18]">2-Step</option>
+                <option value={2} className="bg-[#0f1012]">2-Step</option>
+                <option value={1} className="bg-[#0f1012]">1-Step</option>
               </select>
             </div>
 
             <div>
-              <label className="mb-1 block font-mono text-[10px] text-zinc-400 uppercase">
-                Leverage
-              </label>
-              <select
-                value={cfg.leverage}
-                onChange={(e) => {
-                  setActivePreset("custom");
-                  setCfg({ ...cfg, leverage: Number(e.target.value) });
-                }}
-                className="w-full rounded-2xl border border-white/10 bg-black/45 px-3 py-1.5 font-mono text-xs text-white outline-none focus:border-violet-400/60"
-              >
-                {[10, 20, 30, 50, 100, 200].map((lev) => (
-                  <option key={lev} value={lev} className="bg-[#0D0A18]">
-                    1:{lev}
-                  </option>
-                ))}
-              </select>
+              <label className="mb-1 block text-[11px] text-[#8a92a0]">Risk / Trade %</label>
+              <input
+                type="number"
+                step="0.1"
+                min="0.1"
+                max="3.0"
+                value={riskPerTrade}
+                onChange={(e) => setRiskPerTrade(Number(e.target.value))}
+                className="qb-input w-full px-2.5 py-1.5 font-mono text-[12px] tabular-nums"
+              />
             </div>
 
             <div>
-              <label className="mb-1 block font-mono text-[10px] text-zinc-400 uppercase">
-                Phase 1 (%)
-              </label>
+              <label className="mb-1 block text-[11px] text-[#8a92a0]">Phase 1 Target %</label>
               <input
                 type="number"
                 step="0.5"
                 min="1"
-                max="30"
-                value={cfg.phase1_target_pct}
+                value={phase1Target}
                 onChange={(e) => {
-                  setActivePreset("custom");
-                  setCfg({ ...cfg, preset_name: "Custom Challenge", phase1_target_pct: Number(e.target.value) });
+                  setPreset("Custom");
+                  setPhase1Target(Number(e.target.value));
                 }}
-                className="w-full rounded-2xl border border-white/10 bg-black/45 px-3 py-1.5 font-mono text-xs text-white tabular-nums outline-none focus:border-violet-400/60"
+                className="qb-input w-full px-2.5 py-1.5 font-mono text-[12px] tabular-nums"
+              />
+            </div>
+
+            {steps === 2 && (
+              <div>
+                <label className="mb-1 block text-[11px] text-[#8a92a0]">Phase 2 Target %</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="1"
+                  value={phase2Target}
+                  onChange={(e) => {
+                    setPreset("Custom");
+                    setPhase2Target(Number(e.target.value));
+                  }}
+                  className="qb-input w-full px-2.5 py-1.5 font-mono text-[12px] tabular-nums"
+                />
+              </div>
+            )}
+
+            <div>
+              <label className="mb-1 block text-[11px] text-[#8a92a0]">Daily Loss Limit %</label>
+              <input
+                type="number"
+                step="0.5"
+                min="1"
+                value={dailyLossLimit}
+                onChange={(e) => {
+                  setPreset("Custom");
+                  setDailyLossLimit(Number(e.target.value));
+                }}
+                className="qb-input w-full px-2.5 py-1.5 font-mono text-[12px] tabular-nums"
               />
             </div>
 
             <div>
-              <label className="mb-1 block font-mono text-[10px] text-zinc-400 uppercase">
-                Phase 2 (%)
-              </label>
+              <label className="mb-1 block text-[11px] text-[#8a92a0]">Max Overall DD %</label>
               <input
                 type="number"
                 step="0.5"
+                min="2"
+                value={overallLossLimit}
+                onChange={(e) => {
+                  setPreset("Custom");
+                  setOverallLossLimit(Number(e.target.value));
+                }}
+                className="qb-input w-full px-2.5 py-1.5 font-mono text-[12px] tabular-nums"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] text-[#8a92a0]">Min Days</label>
+              <input
+                type="number"
                 min="0"
                 max="30"
-                disabled={cfg.steps === 1}
-                value={cfg.steps === 1 ? 0 : cfg.phase2_target_pct}
-                onChange={(e) => {
-                  setActivePreset("custom");
-                  setCfg({ ...cfg, preset_name: "Custom Challenge", phase2_target_pct: Number(e.target.value) });
-                }}
-                className="w-full rounded-2xl border border-white/10 bg-black/45 px-3 py-1.5 font-mono text-xs text-white tabular-nums outline-none focus:border-violet-400/60 disabled:opacity-40"
+                value={minDays}
+                onChange={(e) => setMinDays(Number(e.target.value))}
+                className="qb-input w-full px-2.5 py-1.5 font-mono text-[12px] tabular-nums"
               />
             </div>
 
             <div>
-              <label className="mb-1 block font-mono text-[10px] text-zinc-400 uppercase">
-                Risk / Trade %
-              </label>
+              <label className="mb-1 block text-[11px] text-[#8a92a0]">Time Limit (d)</label>
               <input
                 type="number"
-                step="0.25"
-                min="0.1"
-                max="2"
-                value={cfg.risk_per_trade_pct}
-                onChange={(e) => setCfg({ ...cfg, risk_per_trade_pct: Number(e.target.value) })}
-                className="w-full rounded-2xl border border-white/10 bg-black/45 px-3 py-1.5 font-mono text-xs text-white tabular-nums outline-none focus:border-violet-400/60"
+                min="5"
+                max="365"
+                value={maxDays}
+                onChange={(e) => setMaxDays(Number(e.target.value))}
+                className="qb-input w-full px-2.5 py-1.5 font-mono text-[12px] tabular-nums"
               />
-            </div>
-
-            <div>
-              <label className="mb-1 block font-mono text-[10px] text-rose-300 uppercase">
-                Max Daily DD %
-              </label>
-              <input
-                type="number"
-                step="0.5"
-                min="0.5"
-                max="20"
-                value={cfg.max_daily_loss_pct}
-                onChange={(e) => {
-                  setActivePreset("custom");
-                  setCfg({ ...cfg, preset_name: "Custom Challenge", max_daily_loss_pct: Number(e.target.value) });
-                }}
-                className="w-full rounded-2xl border border-rose-400/25 bg-black/45 px-3 py-1.5 font-mono text-xs text-white tabular-nums outline-none focus:border-rose-400/60"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block font-mono text-[10px] text-rose-300 uppercase">
-                Max Overall DD %
-              </label>
-              <input
-                type="number"
-                step="0.5"
-                min="1"
-                max="30"
-                value={cfg.max_overall_loss_pct}
-                onChange={(e) => {
-                  setActivePreset("custom");
-                  setCfg({ ...cfg, preset_name: "Custom Challenge", max_overall_loss_pct: Number(e.target.value) });
-                }}
-                className="w-full rounded-2xl border border-rose-400/25 bg-black/45 px-3 py-1.5 font-mono text-xs text-white tabular-nums outline-none focus:border-rose-400/60"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block font-mono text-[10px] text-zinc-400 uppercase">
-                Min / Max Days
-              </label>
-              <div className="grid grid-cols-2 gap-1">
-                <input
-                  type="number"
-                  min="0"
-                  max="30"
-                  value={cfg.min_trading_days}
-                  onChange={(e) => setCfg({ ...cfg, min_trading_days: Number(e.target.value) })}
-                  className="w-full rounded-xl border border-white/10 bg-black/45 px-2 py-1.5 font-mono text-xs text-white tabular-nums outline-none"
-                />
-                <input
-                  type="number"
-                  min="5"
-                  max="365"
-                  value={cfg.max_days}
-                  onChange={(e) => setCfg({ ...cfg, max_days: Number(e.target.value) })}
-                  className="w-full rounded-xl border border-white/10 bg-black/45 px-2 py-1.5 font-mono text-xs text-white tabular-nums outline-none"
-                />
-              </div>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/8 bg-white/[0.025] px-3.5 py-2.5 text-xs">
-            <label className="inline-flex cursor-pointer items-center gap-2 text-zinc-300">
+          <div className="flex items-center justify-between gap-3 pt-1">
+            <label className="flex cursor-pointer items-center gap-2 text-[12px] text-[#a1a7b3]">
               <input
                 type="checkbox"
-                checked={cfg.trailing_drawdown}
+                checked={trailingDd}
                 onChange={(e) => {
-                  setActivePreset("custom");
-                  setCfg({ ...cfg, trailing_drawdown: e.target.checked });
+                  setPreset("Custom");
+                  setTrailingDd(e.target.checked);
                 }}
-                className="h-3.5 w-3.5 accent-violet-400"
+                className="h-3.5 w-3.5 accent-[#5e6ad2]"
               />
-              <span>Trailing Overall Drawdown</span>
+              <span>Trailing drawdown floor</span>
             </label>
-            <span className="font-mono text-[10px] text-zinc-500">
-              {cfg.trailing_drawdown ? "High-Water-Mark Floor" : "Static Initial Balance Floor"}
-            </span>
-          </div>
 
-          <button
-            type="button"
-            disabled={!runId || loading}
-            onClick={() => runId && void runEvaluation(runId, cfg)}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-violet-500 via-indigo-500 to-purple-500 px-5 py-2.5 text-xs font-semibold text-white shadow-[0_0_28px_rgba(139,92,246,0.42)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
-          >
-            {loading ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Play className="h-3.5 w-3.5 fill-white" />
-            )}
-            <span>{loading ? "Running 2,000 Monte Carlo Paths…" : "Predict Challenge Pass Odds"}</span>
-          </button>
+            <button
+              type="button"
+              disabled={!runId || loading}
+              onClick={() => void evaluate()}
+              className="inline-flex items-center gap-1.5 rounded-[6px] bg-[#5e6ad2] px-3.5 py-2 text-[12px] font-medium text-white transition-colors hover:bg-[#717ce0] disabled:opacity-45"
+            >
+              {loading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Shield className="h-3.5 w-3.5" />
+              )}
+              <span>Predict Pass Odds</span>
+            </button>
+          </div>
         </div>
 
-        {/* Monte Carlo Gauge, Breach Breakdown & Risk Sensitivity */}
-        <div className="xl:col-span-7">
-          {error && (
-            <div className="mb-3 rounded-2xl border border-rose-400/30 bg-rose-500/10 p-3 text-xs text-rose-200">
-              {error}
+        {/* Right: Clean Semi-Circle Gauge & Monte Carlo Breakdown */}
+        <div className="flex flex-col justify-between gap-4 p-5 xl:col-span-7">
+          {error ? (
+            <div className="flex items-center gap-2 rounded-[6px] border border-[#f6465d]/30 bg-[#f6465d]/10 px-3 py-2.5 text-[12px] text-[#f6465d]">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              <span>{error}</span>
             </div>
-          )}
-
-          {!runId ? (
-            <div className="flex h-full min-h-[240px] flex-col items-center justify-center rounded-2xl border border-dashed border-white/10 bg-black/25 p-6 text-center text-xs text-zinc-400">
-              <Target className="mb-2 h-6 w-6 text-violet-300" />
-              Run a backtest first to predict your probability of passing this prop firm challenge.
+          ) : !result ? (
+            <div className="flex min-h-[190px] flex-col items-center justify-center text-center text-[12px] text-[#68707d]">
+              <Trophy className="mb-2 h-6 w-6 text-[#313640]" />
+              Run or select a backtest to compute challenge pass probability.
             </div>
-          ) : loading && !result ? (
-            <div className="flex h-full min-h-[240px] flex-col items-center justify-center rounded-2xl border border-white/8 bg-black/25 text-xs text-zinc-400">
-              <Loader2 className="h-6 w-6 animate-spin text-violet-300" />
-              <span className="mt-2 font-mono">Bootstrapping 2,000 evaluation paths…</span>
-            </div>
-          ) : result ? (
-            <div className="space-y-4">
-              <div className="grid items-center gap-4 rounded-2xl border border-white/8 bg-black/35 p-4 md:grid-cols-12">
-                <div className="md:col-span-5">
-                  <SemiCircleGauge
-                    valuePct={result.pass_probability_pct}
-                    rating={result.risk_rating}
-                  />
-                </div>
-
-                <div className="space-y-2.5 md:col-span-7">
-                  <div className="grid grid-cols-2 gap-2 font-mono text-xs">
-                    <div className="rounded-xl border border-white/8 bg-white/[0.03] p-2.5">
-                      <div className="text-[10px] text-zinc-500 uppercase">Phase 1 Pass</div>
-                      <div className="mt-0.5 text-base font-semibold text-emerald-300 tabular-nums">
-                        {result.phase1_pass_prob_pct.toFixed(1)}%
+          ) : (
+            <>
+              <div className="grid grid-cols-1 items-center gap-5 md:grid-cols-12">
+                {/* Precision Hairline Semi-Circle Gauge (No neon blur) */}
+                <div className="flex flex-col items-center md:col-span-5">
+                  <div className="relative flex w-full max-w-[210px] flex-col items-center">
+                    <svg viewBox="0 0 200 112" className="w-full overflow-visible">
+                      <path
+                        d="M 20 100 A 80 80 0 0 1 180 100"
+                        fill="none"
+                        stroke="#1b1e23"
+                        strokeWidth="12"
+                        strokeLinecap="round"
+                      />
+                      <path
+                        d="M 20 100 A 80 80 0 0 1 180 100"
+                        fill="none"
+                        stroke={ratingAccent}
+                        strokeWidth="12"
+                        strokeLinecap="round"
+                        strokeDasharray={arcLen}
+                        strokeDashoffset={strokeOffset}
+                        style={{ transition: "stroke-dashoffset 0.55s ease" }}
+                      />
+                    </svg>
+                    <div className="-mt-12 text-center">
+                      <div className="font-mono text-[28px] font-medium text-[#f3f4f6] tabular-nums">
+                        {result.pass_probability_pct.toFixed(1)}%
                       </div>
-                    </div>
-                    <div className="rounded-xl border border-white/8 bg-white/[0.03] p-2.5">
-                      <div className="text-[10px] text-zinc-500 uppercase">
-                        {result.steps === 2 ? "Phase 2 Cond." : "Median Days"}
-                      </div>
-                      <div className="mt-0.5 text-base font-semibold text-violet-200 tabular-nums">
-                        {result.steps === 2
-                          ? `${result.phase2_pass_prob_pct.toFixed(1)}%`
-                          : result.median_days_to_pass
-                          ? `${result.median_days_to_pass}d`
-                          : "—"}
-                      </div>
-                    </div>
-                    <div className="rounded-xl border border-white/8 bg-white/[0.03] p-2.5">
-                      <div className="text-[10px] text-zinc-500 uppercase">Daily Breach</div>
-                      <div className="mt-0.5 text-sm font-semibold text-rose-300 tabular-nums">
-                        {result.daily_breach_prob_pct.toFixed(1)}%
-                      </div>
-                    </div>
-                    <div className="rounded-xl border border-white/8 bg-white/[0.03] p-2.5">
-                      <div className="text-[10px] text-zinc-500 uppercase">Overall Breach</div>
-                      <div className="mt-0.5 text-sm font-semibold text-amber-200 tabular-nums">
-                        {result.overall_breach_prob_pct.toFixed(1)}%
-                      </div>
+                      <div className="text-[11px] text-[#68707d]">Predicted Pass Odds</div>
                     </div>
                   </div>
+                  <span
+                    className="mt-2.5 rounded-[4px] border px-2 py-0.5 font-mono text-[10px] font-medium uppercase"
+                    style={{
+                      borderColor: `${ratingAccent}45`,
+                      backgroundColor: `${ratingAccent}14`,
+                      color: ratingAccent,
+                    }}
+                  >
+                    {result.risk_rating}
+                  </span>
+                </div>
 
-                  {/* Historical Compliance Pill */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/8 bg-white/[0.025] px-3 py-2 font-mono text-[11px]">
-                    <span className="flex items-center gap-1.5 text-zinc-300">
-                      {result.historical_passed_phase1 ? (
-                        <ShieldCheck className="h-3.5 w-3.5 text-emerald-300" />
-                      ) : (
-                        <ShieldAlert className="h-3.5 w-3.5 text-amber-300" />
-                      )}
-                      <span>
-                        Historical Replay:{" "}
-                        {result.historical_passed_phase1 ? "Phase 1 Passed" : "Did Not Pass"}
-                      </span>
-                    </span>
-                    <span className="text-zinc-500 tabular-nums">
-                      Max Daily -{result.historical_max_daily_dd_pct.toFixed(1)}% &bull; Overall -
-                      {result.historical_max_overall_dd_pct.toFixed(1)}%
-                    </span>
+                {/* 4-Cell Hairline Telemetry Matrix */}
+                <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[6px] border border-[#22252b] bg-[#22252b] md:col-span-7">
+                  <div className="bg-[#141619] p-3">
+                    <div className="text-[11px] text-[#68707d]">Phase 1 Pass</div>
+                    <div className="mt-1 font-mono text-[15px] font-medium text-[#f3f4f6] tabular-nums">
+                      {result.phase1_pass_prob_pct.toFixed(1)}%
+                    </div>
+                  </div>
+                  <div className="bg-[#141619] p-3">
+                    <div className="text-[11px] text-[#68707d]">
+                      {result.steps === 2 ? "Phase 2 Cond." : "Median Days"}
+                    </div>
+                    <div className="mt-1 font-mono text-[15px] font-medium text-[#f3f4f6] tabular-nums">
+                      {result.steps === 2
+                        ? `${result.phase2_pass_prob_pct.toFixed(1)}%`
+                        : result.median_days_to_pass
+                        ? `${result.median_days_to_pass}d`
+                        : "—"}
+                    </div>
+                  </div>
+                  <div className="bg-[#141619] p-3">
+                    <div className="text-[11px] text-[#68707d]">Daily Breach</div>
+                    <div className="mt-1 font-mono text-[15px] font-medium text-[#f6465d] tabular-nums">
+                      {result.daily_breach_prob_pct.toFixed(1)}%
+                    </div>
+                  </div>
+                  <div className="bg-[#141619] p-3">
+                    <div className="text-[11px] text-[#68707d]">Overall Breach</div>
+                    <div className="mt-1 font-mono text-[15px] font-medium text-[#f6465d] tabular-nums">
+                      {result.overall_breach_prob_pct.toFixed(1)}%
+                    </div>
                   </div>
                 </div>
               </div>
 
-              {/* Risk Sensitivity Optimizer Bars */}
+              {/* Risk Sizing Sensitivity Bar Row */}
               {result.risk_sensitivity.length > 0 && (
-                <div className="rounded-2xl border border-white/8 bg-black/30 p-3.5">
-                  <div className="mb-2.5 flex items-center justify-between font-mono text-[10px] text-zinc-400 uppercase">
-                    <span>Risk-Per-Trade Pass Sensitivity ({result.sample_trades_used} trades sampled)</span>
-                    {result.median_days_to_pass && (
-                      <span className="text-violet-300">
-                        Median Pass: {result.median_days_to_pass} trading days
-                      </span>
-                    )}
+                <div>
+                  <div className="mb-2 flex items-center justify-between text-[11px] text-[#68707d]">
+                    <span>Risk Sizing Sensitivity</span>
+                    <span className="font-mono">
+                      {result.sample_trades_used} trades ·{" "}
+                      {result.historical_passed_phase1 ? "Hist. Compliant" : "Hist. Breached"}
+                    </span>
                   </div>
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <div className="grid grid-cols-4 gap-2">
                     {result.risk_sensitivity.map((pt) => {
-                      const active = Math.abs(pt.risk_per_trade_pct - cfg.risk_per_trade_pct) < 0.05;
+                      const active = Math.abs(pt.risk_per_trade_pct - riskPerTrade) < 0.05;
                       return (
                         <button
                           key={pt.risk_per_trade_pct}
                           type="button"
-                          onClick={() => {
-                            const updated = { ...cfg, risk_per_trade_pct: pt.risk_per_trade_pct };
-                            setCfg(updated);
-                            if (runId) void runEvaluation(runId, updated);
-                          }}
-                          className={`rounded-xl border p-2.5 text-left font-mono transition ${
+                          onClick={() => setRiskPerTrade(pt.risk_per_trade_pct)}
+                          className={`rounded-[6px] border p-2.5 text-left transition-colors ${
                             active
-                              ? "border-violet-400/60 bg-violet-500/20"
-                              : "border-white/8 bg-white/[0.025] hover:border-white/20"
+                              ? "border-[#5e6ad2] bg-[#141619]"
+                              : "border-[#22252b] bg-[#0f1012] hover:border-[#313640]"
                           }`}
                         >
-                          <div className="flex items-center justify-between text-[10px] text-zinc-400">
-                            <span>{pt.risk_per_trade_pct.toFixed(1)}% risk</span>
-                            {active && <CheckCircle2 className="h-3 w-3 text-violet-300" />}
+                          <div className="font-mono text-[10px] text-[#68707d]">
+                            {pt.risk_per_trade_pct.toFixed(1)}% risk
                           </div>
-                          <div className="mt-1 text-base font-semibold text-white tabular-nums">
+                          <div className="mt-1 font-mono text-[13px] font-medium text-[#f3f4f6] tabular-nums">
                             {pt.pass_probability_pct.toFixed(1)}%
                           </div>
-                          <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                          <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-[#1b1e23]">
                             <div
-                              className="h-full rounded-full bg-gradient-to-r from-violet-400 to-fuchsia-300"
-                              style={{ width: `${Math.min(100, pt.pass_probability_pct)}%` }}
+                              className="h-full rounded-full bg-[#5e6ad2]"
+                              style={{ width: `${Math.max(4, pt.pass_probability_pct)}%` }}
                             />
                           </div>
                         </button>
@@ -590,13 +498,13 @@ export default function PropFirmChallengeCard({
                 </div>
               )}
 
-              {/* Actionable Fintech Insight */}
-              <div className="flex items-start gap-2.5 rounded-2xl border border-violet-400/25 bg-violet-500/10 px-3.5 py-2.5 text-xs text-violet-100">
-                <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-violet-300" />
+              {/* Concise Recommendation Footer */}
+              <div className="flex items-start gap-2 rounded-[6px] border border-[#22252b] bg-[#141619] px-3 py-2.5 text-[12px] text-[#a1a7b3]">
+                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#5e6ad2]" />
                 <span>{result.recommendation}</span>
               </div>
-            </div>
-          ) : null}
+            </>
+          )}
         </div>
       </div>
     </section>

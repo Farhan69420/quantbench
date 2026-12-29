@@ -103,25 +103,25 @@ export default function WorkbenchCharts({
 
     const baseChartOptions = {
       layout: {
-        background: { type: ColorType.Solid, color: "transparent" },
-        textColor: "#A1A1AA",
+        background: { type: ColorType.Solid, color: "#0f1012" },
+        textColor: "#8a92a0",
         fontFamily: "var(--font-mono), ui-monospace, SFMono-Regular, monospace",
         fontSize: 11,
       },
       grid: {
-        vertLines: { color: "rgba(255, 255, 255, 0.035)" },
-        horzLines: { color: "rgba(255, 255, 255, 0.035)" },
+        vertLines: { color: "rgba(255, 255, 255, 0.03)" },
+        horzLines: { color: "rgba(255, 255, 255, 0.03)" },
       },
       crosshair: {
         mode: CrosshairMode.Normal,
-        vertLine: { color: "rgba(167, 139, 250, 0.5)", labelBackgroundColor: "#191529" },
-        horzLine: { color: "rgba(167, 139, 250, 0.5)", labelBackgroundColor: "#191529" },
+        vertLine: { color: "#313640", labelBackgroundColor: "#1b1e23" },
+        horzLine: { color: "#313640", labelBackgroundColor: "#1b1e23" },
       },
       rightPriceScale: {
-        borderColor: "rgba(255, 255, 255, 0.08)",
+        borderColor: "#22252b",
       },
       timeScale: {
-        borderColor: "rgba(255, 255, 255, 0.08)",
+        borderColor: "#22252b",
         timeVisible: timeframe !== "1d",
         secondsVisible: false,
         fixLeftEdge: true,
@@ -129,7 +129,6 @@ export default function WorkbenchCharts({
       },
     };
 
-    // Generous expanded primary chart height (520px) for commanding fintech screen coverage
     const priceChart = createChart(priceEl, {
       ...baseChartOptions,
       width: priceEl.clientWidth,
@@ -150,11 +149,11 @@ export default function WorkbenchCharts({
     });
 
     const candleSeries = priceChart.addSeries(CandlestickSeries, {
-      upColor: "#6EE7B7",
-      downColor: "#FB7185",
+      upColor: "#0ecb81",
+      downColor: "#f6465d",
       borderVisible: false,
-      wickUpColor: "#6EE7B7",
-      wickDownColor: "#FB7185",
+      wickUpColor: "#0ecb81",
+      wickDownColor: "#f6465d",
     });
 
     candleSeries.setData(
@@ -174,13 +173,13 @@ export default function WorkbenchCharts({
         priceScaleId: "",
       });
       volSeries.priceScale().applyOptions({
-        scaleMargins: { top: 0.84, bottom: 0 },
+        scaleMargins: { top: 0.85, bottom: 0 },
       });
       volSeries.setData(
         bars.map((b) => ({
           time: b.time as UTCTimestamp,
           value: b.volume,
-          color: b.close >= b.open ? "rgba(110, 231, 183, 0.24)" : "rgba(251, 113, 133, 0.24)",
+          color: b.close >= b.open ? "rgba(14, 203, 129, 0.2)" : "rgba(246, 70, 93, 0.2)",
         }))
       );
     }
@@ -193,7 +192,7 @@ export default function WorkbenchCharts({
         markers.push({
           time: entryTime as UTCTimestamp,
           position: t.side === "long" ? "belowBar" : "aboveBar",
-          color: t.side === "long" ? "#6EE7B7" : "#FB7185",
+          color: t.side === "long" ? "#0ecb81" : "#f6465d",
           shape: t.side === "long" ? "arrowUp" : "arrowDown",
           text: `${t.side === "long" ? "BUY" : "SELL"} ${t.lots}`,
         });
@@ -203,7 +202,7 @@ export default function WorkbenchCharts({
         markers.push({
           time: exitTime as UTCTimestamp,
           position: t.side === "long" ? "aboveBar" : "belowBar",
-          color: t.net_pnl_usd >= 0 ? "#C4B5FD" : "#FDE68A",
+          color: t.net_pnl_usd >= 0 ? "#5e6ad2" : "#f0b90b",
           shape: "circle",
           text: t.exit_reason === "take_profit" ? "TP" : t.exit_reason === "stop_loss" ? "SL" : "EXIT",
         });
@@ -213,9 +212,9 @@ export default function WorkbenchCharts({
     createSeriesMarkers(candleSeries, markers);
 
     const equitySeries = equityChart.addSeries(AreaSeries, {
-      lineColor: "#C4B5FD",
-      topColor: "rgba(167, 139, 250, 0.36)",
-      bottomColor: "rgba(167, 139, 250, 0.0)",
+      lineColor: "#5e6ad2",
+      topColor: "rgba(94, 106, 210, 0.26)",
+      bottomColor: "rgba(94, 106, 210, 0.0)",
       lineWidth: 2,
       priceFormat: { type: "price", precision: 2, minMove: 0.01 },
     });
@@ -227,9 +226,9 @@ export default function WorkbenchCharts({
     );
 
     const ddSeries = ddChart.addSeries(AreaSeries, {
-      lineColor: "#FDE68A",
-      topColor: "rgba(253, 230, 138, 0.02)",
-      bottomColor: "rgba(251, 113, 133, 0.28)",
+      lineColor: "#f6465d",
+      topColor: "rgba(246, 70, 93, 0.02)",
+      bottomColor: "rgba(246, 70, 93, 0.22)",
       lineWidth: 1,
       priceFormat: {
         type: "custom",
@@ -303,55 +302,52 @@ export default function WorkbenchCharts({
     dataSource === "massive_live"
       ? "Massive Live"
       : dataSource.startsWith("massive_proxy_")
-      ? `Massive (${dataSource.replace("massive_proxy_", "").toUpperCase()} Proxy)`
-      : "Synthetic Data";
+      ? `Massive ${dataSource.replace("massive_proxy_", "").toUpperCase()} Proxy`
+      : "Synthetic";
 
   return (
     <div id="workbench-charts" className="min-w-0 space-y-4">
-      {/* Expanded 520px Price + Volume + Markers Liquid Glass Pane */}
-      <div className="liquid-glass min-w-0 overflow-hidden rounded-[28px]">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/8 px-5 py-3.5">
+      {/* Primary 520px Institutional Candlestick Pane */}
+      <div className="qb-panel min-w-0 overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#22252b] bg-[#141619] px-4 py-2.5">
           <div className="flex flex-wrap items-center gap-2.5">
-            <span className="text-base font-semibold tracking-tight text-white">
-              {symbol}{" "}
-              <span className="font-mono text-xs text-violet-300">&bull; {timeframe.toUpperCase()}</span>
+            <span className="font-mono text-[13px] font-semibold text-[#f3f4f6]">
+              {symbol} <span className="text-[#68707d]">/ {timeframe.toUpperCase()}</span>
             </span>
             <span
-              className={`rounded-full border px-2.5 py-0.5 font-mono text-[10px] uppercase ${
+              className={`rounded-[4px] border px-1.5 py-0.5 font-mono text-[10px] uppercase ${
                 dataSource.startsWith("massive_")
-                  ? "border-emerald-300/35 bg-emerald-400/12 text-emerald-200"
-                  : "border-amber-300/30 bg-amber-300/10 text-amber-200"
+                  ? "border-[#0ecb81]/25 bg-[#0ecb81]/10 text-[#0ecb81]"
+                  : "border-[#f0b90b]/30 bg-[#f0b90b]/10 text-[#f0b90b]"
               }`}
             >
               {sourceLabel}
             </span>
             {dateSpan && (
-              <span className="rounded-full border border-white/12 bg-white/[0.04] px-2.5 py-0.5 font-mono text-[10px] text-zinc-200">
-                {dateSpan}
-              </span>
+              <span className="font-mono text-[11px] text-[#a1a7b3]">{dateSpan}</span>
             )}
-            <span className="rounded-full border border-violet-300/30 bg-violet-400/12 px-2.5 py-0.5 font-mono text-[10px] text-violet-200">
+            <span className="font-mono text-[11px] text-[#68707d] tabular-nums">
               {barsDownsampled
                 ? `${originalBarCount.toLocaleString()} → ${bars.length.toLocaleString()} bars`
-                : `${bars.length.toLocaleString()} native bars`}
+                : `${bars.length.toLocaleString()} bars`}
             </span>
           </div>
 
-          {/* Interactive 5-Timeframe Switcher + Full 2Y / Fit Controls right on the Chart Header */}
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Full 2Y vs Run Span Segmented Switch */}
             <div
               role="group"
               aria-label="Chart range mode"
-              className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-black/50 p-1"
+              className="inline-flex items-center rounded-[6px] border border-[#22252b] bg-[#0f1012] p-0.5"
             >
               <button
                 type="button"
                 disabled={switchingTimeframe}
                 onClick={() => onToggleFullHistory(true)}
-                className={`rounded-full px-2.5 py-1 font-mono text-[10px] font-semibold transition ${
+                className={`rounded-[4px] px-2.5 py-1 font-mono text-[11px] transition-colors ${
                   fullHistory
-                    ? "bg-violet-500/80 text-white shadow-[0_0_14px_rgba(139,92,246,0.45)]"
-                    : "text-zinc-400 hover:text-white"
+                    ? "bg-[#1b1e23] font-medium text-[#f3f4f6]"
+                    : "text-[#68707d] hover:text-[#d0d6e0]"
                 }`}
               >
                 Full 2Y
@@ -360,20 +356,21 @@ export default function WorkbenchCharts({
                 type="button"
                 disabled={switchingTimeframe}
                 onClick={() => onToggleFullHistory(false)}
-                className={`rounded-full px-2.5 py-1 font-mono text-[10px] font-semibold transition ${
+                className={`rounded-[4px] px-2.5 py-1 font-mono text-[11px] transition-colors ${
                   !fullHistory
-                    ? "bg-violet-500/80 text-white shadow-[0_0_14px_rgba(139,92,246,0.45)]"
-                    : "text-zinc-400 hover:text-white"
+                    ? "bg-[#1b1e23] font-medium text-[#f3f4f6]"
+                    : "text-[#68707d] hover:text-[#d0d6e0]"
                 }`}
               >
                 Run Span
               </button>
             </div>
 
+            {/* 5-Timeframe Switcher */}
             <div
               role="group"
               aria-label="Chart timeframe selector"
-              className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-black/50 p-1"
+              className="inline-flex items-center rounded-[6px] border border-[#22252b] bg-[#0f1012] p-0.5"
             >
               {CHART_TIMEFRAMES.map((tf) => (
                 <button
@@ -381,10 +378,10 @@ export default function WorkbenchCharts({
                   type="button"
                   disabled={switchingTimeframe}
                   onClick={() => onChangeTimeframe(tf.id)}
-                  className={`rounded-full px-3 py-1 font-mono text-[11px] font-semibold transition ${
+                  className={`rounded-[4px] px-2.5 py-1 font-mono text-[11px] transition-colors ${
                     timeframe === tf.id
-                      ? "bg-white text-zinc-950 shadow-[0_0_16px_rgba(255,255,255,0.28)]"
-                      : "text-zinc-400 hover:text-white"
+                      ? "bg-[#f3f4f6] font-medium text-[#08090a]"
+                      : "text-[#8a92a0] hover:text-[#f3f4f6]"
                   }`}
                 >
                   {tf.label}
@@ -395,52 +392,36 @@ export default function WorkbenchCharts({
             <button
               type="button"
               onClick={() => priceChartRef.current?.timeScale().fitContent()}
-              className="rounded-full border border-white/12 bg-white/[0.04] px-2.5 py-1 font-mono text-[10px] text-zinc-300 transition hover:border-violet-300/45 hover:text-white"
+              className="rounded-[6px] border border-[#22252b] bg-[#0f1012] px-2.5 py-1 font-mono text-[11px] text-[#a1a7b3] transition-colors hover:border-[#313640] hover:text-[#f3f4f6]"
             >
               Fit All
             </button>
-
-            <div className="hidden items-center gap-3 font-mono text-[11px] text-zinc-400 xl:flex">
-              <span className="flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-emerald-300" /> Long
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-rose-400" /> Short
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-violet-300" /> Target
-              </span>
-            </div>
           </div>
         </div>
 
-        <div className={`px-2 pb-2 transition-opacity ${switchingTimeframe ? "opacity-55" : "opacity-100"}`}>
+        <div className={`px-1 pb-1 transition-opacity ${switchingTimeframe ? "opacity-55" : "opacity-100"}`}>
           <div ref={priceRef} className="min-h-[520px] w-full" />
         </div>
       </div>
 
       {/* Synced Equity & Drawdown Panes */}
       <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="liquid-glass liquid-glass-hover min-w-0 overflow-hidden rounded-[28px]">
-          <div className="flex items-center justify-between border-b border-white/8 px-5 py-3">
-            <span className="text-xs font-semibold text-white">Portfolio Equity Curve</span>
-            <span className="rounded-full border border-violet-300/30 bg-violet-400/12 px-2.5 py-0.5 font-mono text-[10px] text-violet-200">
-              USD &bull; Synced
-            </span>
+        <div className="qb-panel min-w-0 overflow-hidden">
+          <div className="flex items-center justify-between border-b border-[#22252b] bg-[#141619] px-4 py-2">
+            <span className="text-[12px] font-medium text-[#f3f4f6]">Portfolio Equity</span>
+            <span className="font-mono text-[11px] text-[#68707d]">USD · Synced</span>
           </div>
-          <div className="px-2 pb-2">
+          <div className="px-1 pb-1">
             <div ref={equityRef} className="w-full" />
           </div>
         </div>
 
-        <div className="liquid-glass liquid-glass-hover min-w-0 overflow-hidden rounded-[28px]">
-          <div className="flex items-center justify-between border-b border-white/8 px-5 py-3">
-            <span className="text-xs font-semibold text-white">Drawdown Profile</span>
-            <span className="rounded-full border border-amber-300/30 bg-amber-300/10 px-2.5 py-0.5 font-mono text-[10px] text-amber-200">
-              Peak-to-Trough %
-            </span>
+        <div className="qb-panel min-w-0 overflow-hidden">
+          <div className="flex items-center justify-between border-b border-[#22252b] bg-[#141619] px-4 py-2">
+            <span className="text-[12px] font-medium text-[#f3f4f6]">Drawdown Profile</span>
+            <span className="font-mono text-[11px] text-[#68707d]">Peak-to-Trough %</span>
           </div>
-          <div className="px-2 pb-2">
+          <div className="px-1 pb-1">
             <div ref={ddRef} className="w-full" />
           </div>
         </div>

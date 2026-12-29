@@ -2,713 +2,480 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { motion, useReducedMotion } from "framer-motion";
 import {
-  motion,
-  useMotionValue,
-  useReducedMotion,
-  useSpring,
-  useTransform,
-} from "framer-motion";
-import {
-  Activity,
   ArrowRight,
-  ArrowUp,
-  ArrowUpRight,
-  Award,
   Bot,
-  CheckCircle2,
   Cpu,
   Database,
   GitBranch,
-  Globe,
   Layers,
   ShieldCheck,
-  Sparkles,
   Terminal,
-  TrendingUp,
+  Trophy,
 } from "lucide-react";
 import { fetchHealth } from "@/lib/api";
 import type { HealthResponse } from "@/lib/types";
 import LiquidBackdrop from "./LiquidBackdrop";
 
-const SAMPLE_CANDLES = [
-  { o: 58, h: 66, l: 54, c: 63, up: true },
-  { o: 63, h: 68, l: 59, c: 61, up: false },
-  { o: 61, h: 72, l: 60, c: 70, up: true },
-  { o: 70, h: 77, l: 68, c: 75, up: true },
-  { o: 75, h: 79, l: 71, c: 73, up: false },
-  { o: 73, h: 83, l: 72, c: 81, up: true },
-  { o: 81, h: 88, l: 79, c: 86, up: true },
-  { o: 86, h: 89, l: 80, c: 82, up: false },
-  { o: 82, h: 85, l: 76, c: 78, up: false },
-  { o: 78, h: 81, l: 70, c: 72, up: false },
-  { o: 72, h: 74, l: 64, c: 66, up: false },
-  { o: 66, h: 71, l: 62, c: 69, up: true },
-  { o: 69, h: 78, l: 68, c: 76, up: true },
-  { o: 76, h: 84, l: 74, c: 82, up: true },
-  { o: 82, h: 92, l: 80, c: 90, up: true },
-  { o: 90, h: 95, l: 87, c: 93, up: true },
+const SYMBOLS = [
+  { ticker: "XAUUSD", feed: "C:XAUUSD", spread: "1.8 bps", bars: "139,796", src: "Live" },
+  { ticker: "GBPJPY", feed: "C:GBPJPY", spread: "1.6 bps", bars: "136,538", src: "Live" },
+  { ticker: "USDCHF", feed: "C:USDCHF", spread: "1.4 bps", bars: "146,083", src: "Live" },
+  { ticker: "NQ", feed: "QQQ proxy", spread: "1.2 bps", bars: "96,235", src: "Proxy" },
+  { ticker: "S&P", feed: "SPY proxy", spread: "1.0 bps", bars: "95,939", src: "Proxy" },
+  { ticker: "BTCUSD", feed: "X:BTCUSD", spread: "3.5 bps", bars: "208,593", src: "Live" },
 ];
 
-const UNIVERSE_TICKERS = [
-  { sym: "XAUUSD", tag: "1:100", spread: "1.8 bps", tint: "bg-amber-200/90 text-zinc-950" },
-  { sym: "GBPJPY", tag: "1:100", spread: "1.5 bps", tint: "bg-violet-300/90 text-zinc-950" },
-  { sym: "USDCHF", tag: "1:100", spread: "1.2 bps", tint: "bg-sky-300/90 text-zinc-950" },
-  { sym: "NQ", tag: "1:50", spread: "0.8 bps", tint: "bg-emerald-300/90 text-zinc-950" },
-  { sym: "S&P", tag: "1:50", spread: "0.6 bps", tint: "bg-white/90 text-zinc-950" },
-  { sym: "BTCUSD", tag: "1:10", spread: "4.0 bps", tint: "bg-fuchsia-300/90 text-zinc-950" },
+const CAPABILITIES = [
+  {
+    icon: Database,
+    eyebrow: "01 / DATA LAYER",
+    title: "2-Year Partitioned Parquet Cache",
+    body: "Incremental Massive OHLCV ingestion starting at 5-minute resolution, auto-derived to 15m, 1H, 4H, and 1D with UTC normalization and deduplication.",
+  },
+  {
+    icon: ShieldCheck,
+    eyebrow: "02 / EXECUTION",
+    title: "Zero-Lookahead CFD SimBroker",
+    body: "Bar-N close signals fill strictly at Bar-(N+1) open. Models leverage margin caps (1:10–1:500), spread, slippage, low/zero commissions, and daily lockouts.",
+  },
+  {
+    icon: Bot,
+    eyebrow: "03 / STRATEGY AGENT",
+    title: "Conversational Groq Architect",
+    body: "3-model free-tier pool (gpt-oss-120b, qwen3.8-27b, gpt-oss-20b) with 429 failover, AST import allowlist, isolated pytest smoke-testing, and auto-repair.",
+  },
+  {
+    icon: Trophy,
+    eyebrow: "04 / RISK ANALYTICS",
+    title: "Prop Firm Monte Carlo Lab",
+    body: "2,000-path bootstrap evaluation for 1-Step and 2-Step challenges with static or trailing floors, breach probabilities, and risk-size optimization.",
+  },
+  {
+    icon: GitBranch,
+    eyebrow: "05 / VALIDATION",
+    title: "Purged Walk-Forward Splits",
+    body: "Rolling 12-month train / 3-month out-of-sample test folds with embargo windows and full run provenance (git SHA, data hash, Parquet artifacts).",
+  },
+  {
+    icon: Terminal,
+    eyebrow: "06 / AUTOMATION",
+    title: "FastAPI, CLI & MCP Server",
+    body: "Shared Python service layer exposing ingest_data, run_backtest, run_walk_forward, and list_runs cleanly to scripts and external coding agents.",
+  },
 ];
 
-const PIPELINE_STEPS = [
+const PIPELINE = [
   {
     step: "01",
     title: "Ingest",
-    subtitle: "2-Year Massive 5m–1D",
-    desc: "Live 2-year Massive 5m Parquet storage locally resampled to 15m, 1H, 4H, and Daily with zero fabricated gap bars.",
-    icon: Database,
-    accent: "text-emerald-300",
-    pill: "bg-emerald-300/15 border-emerald-300/30",
+    detail: "Fetch 2 years of 5m OHLCV bars from Massive into partitioned local Parquet storage.",
   },
   {
     step: "02",
-    title: "Draft",
-    subtitle: "Groq 3-Model Agent",
-    desc: "Switch across gpt-oss-120b, qwen3.8-27b, and gpt-oss-20b with automatic 429 failover, AST allowlist, and pytest checks.",
-    icon: Bot,
-    accent: "text-violet-300",
-    pill: "bg-violet-300/15 border-violet-300/30",
+    title: "Architect",
+    detail: "Discuss entry, exit, and risk rules with the Groq agent; AST + pytest verify generated code.",
   },
   {
     step: "03",
-    title: "Backtest",
-    subtitle: "Leveraged SimBroker",
-    desc: "Configurable CFD leverage (1:10–1:500), spread-only or low commission, exit-time FX conversion, and daily/overall lockouts.",
-    icon: Activity,
-    accent: "text-sky-300",
-    pill: "bg-sky-300/15 border-sky-300/30",
+    title: "Replay",
+    detail: "Execute event-driven bar replay with realistic CFD spreads, leverage caps, and lockouts.",
   },
   {
     step: "04",
-    title: "Prop Firm",
-    subtitle: "Monte Carlo & Walk-Forward",
-    desc: "4-fold purged walk-forward plus 2,000-path Monte Carlo simulation predicting exact pass probability for FTMO & funded challenges.",
-    icon: Award,
-    accent: "text-fuchsia-300",
-    pill: "bg-fuchsia-300/15 border-fuchsia-300/30",
+    title: "Validate",
+    detail: "Stress-test on purged walk-forward folds and 2,000-path Prop Firm Monte Carlo paths.",
   },
 ];
-
-function CosmicTerminalPreview({ reducedMotion }: { reducedMotion: boolean }) {
-  const mouseX = useMotionValue(0);
-  const mouseY = useMotionValue(0);
-
-  const smoothX = useSpring(mouseX, { stiffness: 180, damping: 24 });
-  const smoothY = useSpring(mouseY, { stiffness: 180, damping: 24 });
-
-  const rotateX = useTransform(smoothY, [-0.5, 0.5], reducedMotion ? [0, 0] : [6, -6]);
-  const rotateY = useTransform(smoothX, [-0.5, 0.5], reducedMotion ? [0, 0] : [-8, 8]);
-
-  const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (reducedMotion) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = (e.clientX - rect.left) / rect.width - 0.5;
-    const y = (e.clientY - rect.top) / rect.height - 0.5;
-    mouseX.set(x);
-    mouseY.set(y);
-  };
-
-  const handleMouseLeave = () => {
-    mouseX.set(0);
-    mouseY.set(0);
-  };
-
-  return (
-    <div
-      className="relative mx-auto w-full max-w-5xl [perspective:1400px]"
-      onMouseMove={handleMouseMove}
-      onMouseLeave={handleMouseLeave}
-    >
-      <div
-        className="pointer-events-none absolute -inset-8 rounded-[42px] opacity-80 blur-3xl"
-        style={{
-          background:
-            "radial-gradient(ellipse at 50% 35%, rgba(139,92,246,0.34), rgba(99,102,241,0.16) 45%, transparent 72%)",
-        }}
-      />
-
-      <motion.div
-        style={{ rotateX, rotateY, transformStyle: "preserve-3d" }}
-        initial={reducedMotion ? false : { opacity: 0, y: 28, rotateX: 5 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.75, ease: [0.22, 1, 0.36, 1] }}
-        className="liquid-glass relative overflow-hidden rounded-[32px] p-5 sm:p-6"
-      >
-        {/* Top Terminal Bar */}
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-2 border-b border-white/8 pb-3.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-full bg-white px-3 py-0.5 font-mono text-[10px] font-bold text-zinc-950">
-              XAUUSD
-            </span>
-            <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 font-mono text-[10px] text-zinc-300">
-              5m &bull; 15m &bull; 1H &bull; 4H &bull; 1D
-            </span>
-            <span className="rounded-full border border-violet-300/30 bg-violet-400/15 px-2.5 py-0.5 font-mono text-[10px] text-violet-200">
-              1:100 CFD Leverage
-            </span>
-          </div>
-          <span className="rounded-full border border-amber-300/35 bg-amber-300/12 px-2.5 py-0.5 font-mono text-[10px] font-medium text-amber-200 uppercase">
-            Sample Data
-          </span>
-        </div>
-
-        {/* Fintech Dashboard Preview Grid (Customy-inspired Semi-Circle Gauge + Wide Equity/Candles) */}
-        <div className="grid gap-5 lg:grid-cols-12">
-          {/* Left: Prop Firm Pass Gauge + KPIs */}
-          <div className="flex flex-col justify-between rounded-2xl border border-white/8 bg-black/45 p-4 lg:col-span-4">
-            <div>
-              <div className="flex items-center justify-between text-xs text-zinc-400">
-                <span>FTMO 2-Step Pass Odds</span>
-                <span className="rounded-full bg-emerald-300 px-2 py-0.5 font-mono text-[9px] font-bold text-zinc-950">
-                  STRONG EDGE
-                </span>
-              </div>
-              <div className="mt-3 flex flex-col items-center">
-                <svg viewBox="0 0 180 100" className="h-28 w-44" role="img" aria-label="Sample prop firm pass gauge">
-                  <defs>
-                    <linearGradient id="heroPropArc" x1="0%" y1="100%" x2="100%" y2="0%">
-                      <stop offset="0%" stopColor="#6366F1" />
-                      <stop offset="55%" stopColor="#A855F7" />
-                      <stop offset="100%" stopColor="#F0ABFC" />
-                    </linearGradient>
-                  </defs>
-                  <path
-                    d="M 18 88 A 72 72 0 0 1 162 88"
-                    fill="none"
-                    stroke="rgba(255,255,255,0.09)"
-                    strokeWidth="13"
-                    strokeLinecap="round"
-                  />
-                  <path
-                    d="M 18 88 A 72 72 0 0 1 162 88"
-                    fill="none"
-                    stroke="url(#heroPropArc)"
-                    strokeWidth="13"
-                    strokeLinecap="round"
-                    strokeDasharray="226"
-                    strokeDashoffset="58"
-                  />
-                </svg>
-                <div className="-mt-11 text-center">
-                  <div className="font-mono text-2xl font-bold text-white tabular-nums">74.2%</div>
-                  <div className="font-mono text-[10px] text-zinc-400">2,000 Monte Carlo Paths</div>
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-4 grid grid-cols-2 gap-2 font-mono">
-              <div className="rounded-xl border border-white/8 bg-white/[0.03] p-2.5">
-                <div className="text-[9px] text-zinc-500 uppercase">Simulated Equity</div>
-                <div className="mt-0.5 text-sm font-semibold text-white">$114,280</div>
-              </div>
-              <div className="rounded-xl border border-white/8 bg-white/[0.03] p-2.5">
-                <div className="text-[9px] text-zinc-500 uppercase">OOS Sharpe</div>
-                <div className="mt-0.5 text-sm font-semibold text-violet-200">1.84</div>
-              </div>
-            </div>
-          </div>
-
-          {/* Right: Expanded Candles + Equity + Mini Iridescent Agent */}
-          <div className="space-y-3.5 lg:col-span-8">
-            <div className="rounded-2xl border border-white/8 bg-black/45 p-3.5">
-              <div className="mb-2 flex items-center justify-between font-mono text-[11px]">
-                <span className="text-zinc-300">XAUUSD • Live 2Y Parquet Replay</span>
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-300 px-2 py-0.5 text-[10px] font-bold text-zinc-950">
-                  <ArrowUpRight className="h-3 w-3" />
-                  +14.28%
-                </span>
-              </div>
-              <svg
-                viewBox="0 0 360 112"
-                className="h-32 w-full"
-                role="img"
-                aria-label="Sample candlestick and equity curve"
-              >
-                {[24, 54, 84].map((y) => (
-                  <line
-                    key={y}
-                    x1="0"
-                    y1={y}
-                    x2="360"
-                    y2={y}
-                    stroke="rgba(255,255,255,0.05)"
-                    strokeDasharray="3 3"
-                  />
-                ))}
-                <polyline
-                  fill="none"
-                  stroke="#C4B5FD"
-                  strokeWidth="2.2"
-                  points="10,92 34,85 58,78 82,71 106,74 130,62 154,56 178,52 202,57 226,47 250,41 274,38 298,32 322,24 346,16"
-                />
-                {SAMPLE_CANDLES.map((c, idx) => {
-                  const x = 14 + idx * 22;
-                  const scaleY = (v: number) => 108 - v;
-                  const top = Math.min(scaleY(c.o), scaleY(c.c));
-                  const bodyH = Math.max(3, Math.abs(scaleY(c.o) - scaleY(c.c)));
-                  const color = c.up ? "#6EE7B7" : "#FB7185";
-                  return (
-                    <g key={idx}>
-                      <line
-                        x1={x}
-                        y1={scaleY(c.h)}
-                        x2={x}
-                        y2={scaleY(c.l)}
-                        stroke={color}
-                        strokeWidth="1.3"
-                      />
-                      <rect
-                        x={x - 4.5}
-                        y={top}
-                        width="9"
-                        height={bodyH}
-                        rx="2"
-                        fill={color}
-                        fillOpacity="0.88"
-                      />
-                    </g>
-                  );
-                })}
-              </svg>
-            </div>
-
-            <div className="iridescent-frame">
-              <div className="iridescent-inner flex items-center justify-between gap-2 px-4 py-2.5">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 font-mono text-[10px] text-violet-300">
-                    <Sparkles className="h-3 w-3" />
-                    <span>openai/gpt-oss-120b &bull; Auto-Failover Active</span>
-                  </div>
-                  <div className="mt-0.5 truncate text-xs text-zinc-200">
-                    Draft a 15m XAUUSD Opening Range Breakout sized for FTMO 5% daily drawdown…
-                  </div>
-                </div>
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white text-zinc-950">
-                  <ArrowUp className="h-4 w-4 stroke-[2.5]" />
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </motion.div>
-    </div>
-  );
-}
 
 export default function LandingPage() {
   const reducedMotion = Boolean(useReducedMotion());
   const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [healthOffline, setHealthOffline] = useState(false);
 
   useEffect(() => {
-    let active = true;
     fetchHealth()
-      .then((res) => {
-        if (active) {
-          setHealth(res);
-          setHealthOffline(false);
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setHealthOffline(true);
-        }
-      });
-    return () => {
-      active = false;
-    };
+      .then(setHealth)
+      .catch(() => setHealth(null));
   }, []);
 
-  const fadeUp = (delay: number) =>
-    reducedMotion
-      ? {}
-      : {
-          initial: { opacity: 0, y: 18 },
-          animate: { opacity: 1, y: 0 },
-          transition: { duration: 0.55, delay, ease: [0.22, 1, 0.36, 1] as const },
-        };
+  const groqStatus = health?.groq_configured ? "Groq API Ready" : "Local Mode";
 
   return (
-    <div className="relative min-h-screen text-zinc-100">
-      <LiquidBackdrop intensity="hero" />
+    <div className="relative min-h-screen bg-[#08090a] text-[#f3f4f6]">
+      <LiquidBackdrop intensity="landing" />
 
-      {/* Sticky Cosmic Liquid-Glass Navbar */}
-      <header className="sticky top-0 z-40 border-b border-white/8 bg-[#04030A]/60 backdrop-blur-2xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 sm:px-6 lg:px-8">
+      {/* Crisp 56px Hairline Header (Linear / VoltAgent Discipline) */}
+      <header className="sticky top-0 z-40 h-14 border-b border-[#22252b] bg-[#08090a]/90 backdrop-blur-md">
+        <div className="mx-auto flex h-full max-w-[1200px] items-center justify-between px-5 sm:px-6">
           <Link href="/" className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-full border border-violet-300/35 bg-gradient-to-br from-violet-500/25 to-indigo-500/15 text-violet-200 shadow-[0_0_20px_rgba(139,92,246,0.35)]">
-              <TrendingUp className="h-4 w-4" />
-            </div>
-            <span className="text-base font-semibold tracking-tight text-white">
-              quant<span className="text-violet-300">bench</span>
+            <span className="flex h-6 w-6 items-center justify-center rounded-[5px] border border-[#313640] bg-[#141619] font-mono text-[11px] font-semibold text-[#f3f4f6]">
+              Q
+            </span>
+            <span className="text-[14px] font-medium tracking-tight text-[#f3f4f6]">
+              QuantBench
             </span>
           </Link>
 
-          <nav className="liquid-pill hidden items-center gap-1 rounded-full p-1 text-xs md:flex">
-            <a
-              href="#features"
-              className="rounded-full px-4 py-1.5 font-medium text-zinc-300 transition hover:bg-white/[0.08] hover:text-white"
-            >
-              Features
+          <nav className="hidden items-center gap-7 text-[13px] text-[#a1a7b3] md:flex">
+            <a href="#features" className="transition-colors hover:text-[#f3f4f6]">
+              Capabilities
             </a>
-            <a
-              href="#execution"
-              className="rounded-full px-4 py-1.5 font-medium text-zinc-300 transition hover:bg-white/[0.08] hover:text-white"
-            >
-              Execution
+            <a href="#execution" className="transition-colors hover:text-[#f3f4f6]">
+              Market Coverage
             </a>
-            <a
-              href="#architecture"
-              className="rounded-full px-4 py-1.5 font-medium text-zinc-300 transition hover:bg-white/[0.08] hover:text-white"
-            >
-              Architecture
+            <a href="#architecture" className="transition-colors hover:text-[#f3f4f6]">
+              Pipeline
             </a>
           </nav>
 
-          <Link
-            href="/workbench"
-            className="group inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-violet-500 via-indigo-500 to-purple-500 px-5 py-2 text-xs font-semibold text-white shadow-[0_0_28px_rgba(139,92,246,0.45)] transition-all hover:brightness-110 sm:text-sm"
-          >
-            <span>Launch Workbench</span>
-            <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
-          </Link>
+          <div className="flex items-center gap-2.5">
+            <Link
+              href="/workbench?studio=ai"
+              className="hidden rounded-[6px] border border-[#22252b] bg-[#0f1012] px-3 py-1.5 text-[13px] font-medium text-[#d0d6e0] transition-colors hover:border-[#313640] hover:text-white sm:inline-flex"
+            >
+              Strategy Agent
+            </Link>
+            <Link
+              href="/workbench"
+              className="inline-flex items-center gap-1.5 rounded-[6px] bg-[#f3f4f6] px-3.5 py-1.5 text-[13px] font-medium text-[#08090a] transition-colors hover:bg-white"
+            >
+              <span>Launch Workbench</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
         </div>
       </header>
 
-      <main className="relative z-10">
-        {/* Centered Cosmic Fintech Hero (Customy Inspired) */}
-        <section className="mx-auto max-w-7xl px-4 pt-16 pb-16 sm:px-6 md:pt-24 md:pb-24 lg:px-8">
-          <div className="mx-auto max-w-3xl text-center">
-            <motion.div
-              {...fadeUp(0)}
-              className="liquid-pill mb-6 inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-medium text-violet-100"
-            >
-              <span className="h-2 w-2 rounded-full bg-emerald-300 shadow-[0_0_8px_#6EE7B7]" />
-              <span>Local-First Institutional CFD Quant Workbench</span>
-            </motion.div>
+      <main className="relative z-10 mx-auto max-w-[1200px] px-5 sm:px-6">
+        {/* Editorial Hero Band */}
+        <section className="pt-16 pb-16 sm:pt-24 sm:pb-20">
+          <motion.div
+            initial={reducedMotion ? false : { opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.35 }}
+            className="max-w-3xl"
+          >
+            <div className="mb-5 inline-flex items-center gap-2 rounded-[4px] border border-[#22252b] bg-[#0f1012] px-2.5 py-1 font-mono text-[11px] text-[#a1a7b3]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#0ecb81]" />
+              <span>Local-First CFD Quant Engine · Python + DuckDB + Parquet</span>
+            </div>
 
-            <motion.h1
-              {...fadeUp(0.08)}
-              className="text-4xl font-bold tracking-tight text-white uppercase sm:text-6xl lg:text-[68px] lg:leading-[1.02]"
-            >
-              Next-Gen AI For{" "}
-              <span className="bg-gradient-to-r from-white via-violet-200 to-fuchsia-300 bg-clip-text text-transparent">
-                CFD Quant Testing
-              </span>
-            </motion.h1>
+            <h1 className="text-[38px] font-medium leading-[1.08] tracking-[-0.035em] text-[#f3f4f6] sm:text-[54px]">
+              Backtest CFD strategies at local speed.
+            </h1>
 
-            <motion.p
-              {...fadeUp(0.16)}
-              className="mx-auto mt-6 max-w-2xl text-base leading-relaxed text-zinc-300/85 sm:text-lg"
-            >
-              Test 5m–Daily strategies across 2 years of live Massive Parquet bars with configurable
-              CFD leverage, low-commission SimBroker execution, purged walk-forward splits, and a
-              Monte Carlo prop-firm challenge predictor.
-            </motion.p>
+            <p className="mt-5 max-w-2xl text-[16px] leading-[1.55] text-[#a1a7b3] sm:text-[17px]">
+              Design rules conversationally with a verified Groq strategy agent, replay 2 years of
+              5-minute Massive market data with institutional spread and leverage physics, and
+              quantify Prop Firm challenge odds on your own hardware.
+            </p>
 
-            <motion.div
-              {...fadeUp(0.24)}
-              className="mt-8 flex flex-wrap items-center justify-center gap-3.5"
-            >
+            <div className="mt-8 flex flex-wrap items-center gap-3">
               <Link
                 href="/workbench"
-                className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-violet-500 via-indigo-500 to-purple-500 px-7 py-3 text-sm font-semibold text-white shadow-[0_0_36px_rgba(139,92,246,0.5)] transition-all hover:brightness-110 active:scale-[0.98]"
+                className="inline-flex items-center gap-2 rounded-[6px] bg-[#f3f4f6] px-4 py-2.5 text-[14px] font-medium text-[#08090a] transition-colors hover:bg-white"
               >
-                <Terminal className="h-4 w-4" />
-                <span>Launch Workbench</span>
+                <span>Open Trading Workbench</span>
+                <ArrowRight className="h-4 w-4" />
               </Link>
               <Link
                 href="/workbench?studio=ai"
-                className="liquid-pill inline-flex items-center gap-2 rounded-full px-7 py-3 text-sm font-semibold text-white transition-all hover:border-violet-300/50 hover:bg-violet-400/15 active:scale-[0.98]"
+                className="inline-flex items-center gap-2 rounded-[6px] border border-[#22252b] bg-[#0f1012] px-4 py-2.5 text-[14px] font-medium text-[#f3f4f6] transition-colors hover:border-[#313640] hover:bg-[#141619]"
               >
-                <Sparkles className="h-4 w-4 text-violet-300" />
-                <span>Draft Strategy</span>
+                <Cpu className="h-4 w-4 text-[#5e6ad2]" />
+                <span>Architect with AI Agent</span>
               </Link>
-            </motion.div>
+            </div>
+          </motion.div>
 
-            <motion.div
-              {...fadeUp(0.3)}
-              className="mt-7 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 font-mono text-xs text-zinc-400"
-            >
-              <span className="flex items-center gap-1.5">
-                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300" />
-                5m / 15m / 1H / 4H / 1D
-              </span>
-              <span className="flex items-center gap-1.5">
-                <CheckCircle2 className="h-3.5 w-3.5 text-violet-300" />
-                CFD Leverage 1:10–1:500
-              </span>
-              <span className="flex items-center gap-1.5">
-                <CheckCircle2 className="h-3.5 w-3.5 text-fuchsia-300" />
-                Prop Firm Monte Carlo
-              </span>
-            </motion.div>
-          </div>
+          {/* True-to-Life Product Frame (Linear-style dark product panel, zero glow) */}
+          <motion.div
+            initial={reducedMotion ? false : { opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.45, delay: 0.08 }}
+            className="mt-14 overflow-hidden rounded-[10px] border border-[#22252b] bg-[#0f1012]"
+          >
+            {/* Window Chrome Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#22252b] bg-[#141619] px-4 py-2.5">
+              <div className="flex items-center gap-3 font-mono text-[11px] text-[#a1a7b3]">
+                <span className="font-medium text-[#f3f4f6]">XAUUSD</span>
+                <span className="text-[#68707d]">5m → 1D</span>
+                <span className="rounded-[4px] border border-[#22252b] bg-[#0f1012] px-1.5 py-0.5 text-[10px] text-[#0ecb81]">
+                  MASSIVE LIVE
+                </span>
+                <span className="hidden text-[#68707d] sm:inline">Jan 2025 – Dec 2026</span>
+              </div>
+              <div className="flex items-center gap-2 font-mono text-[11px] text-[#68707d]">
+                <span>1:100 CFD</span>
+                <span>·</span>
+                <span>Spread 1.8 bps</span>
+                <span>·</span>
+                <span>Comm $0.00</span>
+              </div>
+            </div>
 
-          <div className="mt-14">
-            <CosmicTerminalPreview reducedMotion={reducedMotion} />
-          </div>
+            {/* Unified Hairline KPI Strip */}
+            <div className="grid grid-cols-2 divide-x divide-y divide-[#22252b] border-b border-[#22252b] sm:grid-cols-5 sm:divide-y-0">
+              {[
+                { label: "Final Equity", val: "$118,420.50", delta: "+18.42%", pos: true },
+                { label: "Sharpe Ratio", val: "1.94", delta: "Annualized daily", pos: true },
+                { label: "Profit Factor", val: "1.68", delta: "Win rate 54.2%", pos: true },
+                { label: "Max Drawdown", val: "-4.18%", delta: "Daily max -1.62%", pos: false },
+                { label: "Prop Pass Odds", val: "74.2%", delta: "FTMO 2-Step · 2k MC", pos: true },
+              ].map((m) => (
+                <div key={m.label} className="p-4">
+                  <div className="text-[11px] font-medium text-[#68707d]">{m.label}</div>
+                  <div className="mt-1 font-mono text-[18px] font-medium text-[#f3f4f6] tabular-nums">
+                    {m.val}
+                  </div>
+                  <div
+                    className={`mt-1 font-mono text-[11px] tabular-nums ${
+                      m.label === "Max Drawdown"
+                        ? "text-[#f6465d]"
+                        : m.label === "Final Equity" || m.label === "Prop Pass Odds"
+                        ? "text-[#0ecb81]"
+                        : "text-[#68707d]"
+                    }`}
+                  >
+                    {m.delta}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Clean Architectural Chart + Agent Preview Row */}
+            <div className="grid grid-cols-1 divide-y divide-[#22252b] lg:grid-cols-12 lg:divide-x lg:divide-y-0">
+              <div className="p-5 lg:col-span-8">
+                <div className="mb-3 flex items-center justify-between text-[11px] text-[#68707d]">
+                  <span className="font-mono">EQUITY CURVE &amp; CANDLESTICK REPLAY</span>
+                  <div className="flex items-center gap-1 font-mono">
+                    {["5m", "15m", "1H", "4H", "1D"].map((tf) => (
+                      <span
+                        key={tf}
+                        className={`rounded-[4px] px-2 py-0.5 ${
+                          tf === "15m"
+                            ? "bg-[#1b1e23] text-[#f3f4f6]"
+                            : "text-[#68707d]"
+                        }`}
+                      >
+                        {tf}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <svg viewBox="0 0 640 165" className="h-40 w-full">
+                  <defs>
+                    <linearGradient id="qb-eq-fill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#5e6ad2" stopOpacity="0.24" />
+                      <stop offset="100%" stopColor="#5e6ad2" stopOpacity="0" />
+                    </linearGradient>
+                  </defs>
+                  {[32, 74, 116, 152].map((y) => (
+                    <line
+                      key={y}
+                      x1="0"
+                      y1={y}
+                      x2="640"
+                      y2={y}
+                      stroke="#1b1e23"
+                      strokeWidth="1"
+                    />
+                  ))}
+                  <path
+                    d="M0 132 L45 126 L92 129 L138 112 L185 118 L236 96 L284 102 L336 78 L390 83 L442 62 L498 54 L554 44 L602 35 L640 24 L640 165 L0 165 Z"
+                    fill="url(#qb-eq-fill)"
+                  />
+                  <path
+                    d="M0 132 L45 126 L92 129 L138 112 L185 118 L236 96 L284 102 L336 78 L390 83 L442 62 L498 54 L554 44 L602 35 L640 24"
+                    fill="none"
+                    stroke="#5e6ad2"
+                    strokeWidth="2"
+                  />
+                  {[
+                    { x: 138, y: 112, c: "#0ecb81" },
+                    { x: 236, y: 96, c: "#0ecb81" },
+                    { x: 336, y: 78, c: "#0ecb81" },
+                    { x: 390, y: 83, c: "#f6465d" },
+                    { x: 498, y: 54, c: "#0ecb81" },
+                  ].map((pt, i) => (
+                    <circle key={i} cx={pt.x} cy={pt.y} r="3" fill={pt.c} />
+                  ))}
+                </svg>
+              </div>
+
+              <div className="flex flex-col justify-between p-5 lg:col-span-4">
+                <div>
+                  <div className="font-mono text-[11px] text-[#68707d]">
+                    AGENTIC STRATEGY PIPELINE
+                  </div>
+                  <div className="mt-3 space-y-2.5 text-[12px]">
+                    <div className="rounded-[6px] border border-[#22252b] bg-[#141619] p-3 text-[#d0d6e0]">
+                      &ldquo;Design a London-session XAUUSD 15m breakout with 1.5x ATR stop and 2R
+                      target, then backtest it across 2 years.&rdquo;
+                    </div>
+                    <div className="space-y-1.5 font-mono text-[11px]">
+                      <div className="flex items-center justify-between text-[#a1a7b3]">
+                        <span>AST import allowlist</span>
+                        <span className="text-[#0ecb81]">PASSED</span>
+                      </div>
+                      <div className="flex items-center justify-between text-[#a1a7b3]">
+                        <span>Isolated pytest smoke</span>
+                        <span className="text-[#0ecb81]">PASSED</span>
+                      </div>
+                      <div className="flex items-center justify-between text-[#a1a7b3]">
+                        <span>2Y Massive bar replay</span>
+                        <span className="text-[#f3f4f6]">47,065 bars</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-4 flex items-center justify-between border-t border-[#22252b] pt-3 font-mono text-[11px] text-[#68707d]">
+                  <span>gpt-oss-120b</span>
+                  <span className="text-[#0ecb81]">Auto-failover armed</span>
+                </div>
+              </div>
+            </div>
+          </motion.div>
         </section>
 
-        {/* Liquid Glass Fintech Bento Feature Grid */}
-        <section
-          id="features"
-          className="mx-auto max-w-7xl px-4 py-16 sm:px-6 md:py-24 lg:px-8"
-        >
-          <div className="mb-12 text-center">
-            <p className="font-mono text-xs font-semibold tracking-widest text-violet-300 uppercase">
-              Power Features
-            </p>
-            <h2 className="mt-2 text-3xl font-semibold tracking-tight text-white sm:text-4xl">
-              Precision fintech tools for systematic CFD traders.
+        {/* Hairline-Ruled 6-Cell Capabilities Grid (Linear/Vercel Matrix) */}
+        <section id="features" className="border-t border-[#22252b] py-16">
+          <div className="mb-10 max-w-xl">
+            <div className="font-mono text-[11px] text-[#68707d] uppercase tracking-wider">
+              System Architecture
+            </div>
+            <h2 className="mt-2 text-[28px] font-medium tracking-[-0.025em] text-[#f3f4f6]">
+              Built for reproducible CFD research.
             </h2>
           </div>
 
-          <div className="grid gap-4 md:grid-cols-6">
-            {/* Card 1: 6-CFD Universe */}
-            <div className="liquid-glass liquid-glass-hover rounded-[28px] p-6 md:col-span-3">
-              <div className="mb-4 flex items-center justify-between">
-                <div className="flex h-10 w-10 items-center justify-center rounded-2xl border border-emerald-300/30 bg-emerald-300/12 text-emerald-200">
-                  <Globe className="h-5 w-5" />
-                </div>
-                <span className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 font-mono text-[10px] text-zinc-400">
-                  5m–1D • 2Y Live
-                </span>
-              </div>
-              <h3 className="text-lg font-semibold text-white">6-Symbol Live CFD Universe</h3>
-              <p className="mt-1.5 text-sm leading-relaxed text-zinc-400">
-                2-year Massive historical coverage across Gold, FX crosses, Nasdaq/S&amp;P proxies,
-                and 24/7 Bitcoin—with per-symbol leverage, tick sizes, and DST-aware sessions.
-              </p>
-              <div className="mt-5 grid grid-cols-3 gap-2">
-                {UNIVERSE_TICKERS.map((t) => (
-                  <div
-                    key={t.sym}
-                    className="rounded-2xl border border-white/8 bg-white/[0.03] px-3 py-2.5 font-mono transition hover:border-violet-300/35"
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-xs font-semibold text-white">{t.sym}</span>
-                      <span className={`rounded-md px-1.5 py-0.5 text-[9px] font-bold ${t.tint}`}>
-                        {t.tag}
-                      </span>
-                    </div>
-                    <div className="mt-1 text-[10px] text-zinc-500">{t.spread}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Card 2: Prop Firm Challenge Predictor */}
-            <div className="liquid-glass liquid-glass-hover rounded-[28px] p-6 md:col-span-3">
-              <div className="mb-4 flex items-center justify-between">
-                <div className="flex h-10 w-10 items-center justify-center rounded-2xl border border-fuchsia-300/30 bg-fuchsia-400/15 text-fuchsia-200">
-                  <Award className="h-5 w-5" />
-                </div>
-                <span className="rounded-full border border-violet-300/30 bg-violet-400/15 px-3 py-1 font-mono text-[10px] text-violet-200">
-                  2,000-Path Monte Carlo
-                </span>
-              </div>
-              <h3 className="text-lg font-semibold text-white">Prop Firm Pass-Odds Predictor</h3>
-              <p className="mt-1.5 text-sm leading-relaxed text-zinc-400">
-                Configure FTMO 2-Step, 1-Step Trailing, or custom daily &amp; overall drawdown rules
-                and run 2,000 bootstrapped paths over your backtest trades to predict pass odds and
-                optimal risk-per-trade sizing.
-              </p>
-              <div className="mt-5 grid grid-cols-3 gap-2 font-mono text-xs">
-                <div className="rounded-2xl border border-white/8 bg-black/45 p-3">
-                  <div className="text-[10px] text-zinc-500 uppercase">Static / Trail</div>
-                  <div className="mt-1 font-semibold text-violet-200">Both Modes</div>
-                </div>
-                <div className="rounded-2xl border border-white/8 bg-black/45 p-3">
-                  <div className="text-[10px] text-zinc-500 uppercase">Sensitivity</div>
-                  <div className="mt-1 font-semibold text-emerald-300">0.5%–2.0%</div>
-                </div>
-                <div className="rounded-2xl border border-white/8 bg-black/45 p-3">
-                  <div className="text-[10px] text-zinc-500 uppercase">Breach Split</div>
-                  <div className="mt-1 font-semibold text-amber-200">Daily vs Total</div>
-                </div>
-              </div>
-            </div>
-
-            {/* Card 3: Leveraged CFD SimBroker */}
-            <div
-              id="execution"
-              className="liquid-glass liquid-glass-hover rounded-[28px] p-6 md:col-span-2"
-            >
-              <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-2xl border border-emerald-300/30 bg-emerald-300/12 text-emerald-200">
-                <Cpu className="h-5 w-5" />
-              </div>
-              <h3 className="text-lg font-semibold text-white">Leveraged CFD SimBroker</h3>
-              <p className="mt-1.5 text-sm leading-relaxed text-zinc-400">
-                Configurable <span className="font-mono text-violet-200">1:10–1:500</span> margin
-                enforcement, spread-only <span className="font-mono text-emerald-300">$0.00</span>{" "}
-                or low-commission fills, exit-time JPY/CHF conversion, max daily trades, and overall
-                drawdown circuit breakers.
-              </p>
-            </div>
-
-            {/* Card 4: Groq AI Strategy Agent */}
-            <div className="liquid-glass liquid-glass-hover rounded-[28px] p-6 md:col-span-2">
-              <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-2xl border border-violet-300/30 bg-violet-300/12 text-violet-200">
-                <Bot className="h-5 w-5" />
-              </div>
-              <h3 className="text-lg font-semibold text-white">Groq 3-Model AI Agent</h3>
-              <p className="mt-1.5 text-sm leading-relaxed text-zinc-400">
-                Switch across <code className="text-zinc-200">gpt-oss-120b</code>,{" "}
-                <code className="text-zinc-200">qwen3.8-27b</code>, and{" "}
-                <code className="text-zinc-200">gpt-oss-20b</code> with automatic 429 failover, AST
-                allowlist validation, and isolated pytest smoke verification.
-              </p>
-            </div>
-
-            {/* Card 5: Purged Walk-Forward Engine */}
-            <div className="liquid-glass liquid-glass-hover rounded-[28px] p-6 md:col-span-2">
-              <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-2xl border border-amber-200/30 bg-amber-200/12 text-amber-200">
-                <GitBranch className="h-5 w-5" />
-              </div>
-              <h3 className="text-lg font-semibold text-white">Purged Walk-Forward Engine</h3>
-              <p className="mt-1.5 text-sm leading-relaxed text-zinc-400">
-                Rolling 12m train / 3m test / 3m step across 2 years (4 OOS folds), purging
-                overlapping train trades with 1-day embargo and SHA-256 dataset reproducibility.
-              </p>
-            </div>
-          </div>
-        </section>
-
-        {/* Pipeline Strip */}
-        <section
-          id="architecture"
-          className="mx-auto max-w-7xl px-4 py-14 sm:px-6 md:py-20 lg:px-8"
-        >
-          <div className="mb-12 flex flex-col justify-between gap-4 md:flex-row md:items-end">
-            <div>
-              <p className="font-mono text-xs font-semibold tracking-widest text-violet-300 uppercase">
-                End-to-End Architecture
-              </p>
-              <h2 className="mt-2 text-3xl font-semibold tracking-tight text-white sm:text-4xl">
-                One engine across Web, CLI &amp; MCP.
-              </h2>
-            </div>
-            <div className="liquid-pill inline-flex items-center gap-2 rounded-full px-4 py-2 font-mono text-xs text-zinc-300">
-              <Layers className="h-3.5 w-3.5 text-violet-300" />
-              <span>ingest_data &bull; run_backtest &bull; run_walk_forward &bull; list_runs</span>
-            </div>
-          </div>
-
-          <div className="relative grid gap-4 md:grid-cols-4">
-            <div className="pointer-events-none absolute top-11 right-8 left-8 hidden h-px bg-gradient-to-r from-emerald-300/40 via-violet-300/50 to-fuchsia-300/40 md:block" />
-
-            {PIPELINE_STEPS.map((item, idx) => {
-              const Icon = item.icon;
+          <div className="grid grid-cols-1 gap-px overflow-hidden rounded-[8px] border border-[#22252b] bg-[#22252b] md:grid-cols-2 lg:grid-cols-3">
+            {CAPABILITIES.map((cap) => {
+              const Icon = cap.icon;
               return (
-                <motion.div
-                  key={item.title}
-                  initial={reducedMotion ? false : { opacity: 0, y: 12 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true, amount: 0.05 }}
-                  transition={{ duration: 0.4, delay: idx * 0.06 }}
-                  className="liquid-glass liquid-glass-hover relative rounded-[26px] p-5"
+                <div
+                  key={cap.title}
+                  className="bg-[#0f1012] p-6 transition-colors hover:bg-[#141619]"
                 >
-                  <div className="mb-4 flex items-center justify-between">
-                    <div
-                      className={`flex h-10 w-10 items-center justify-center rounded-2xl border ${item.pill} ${item.accent}`}
-                    >
-                      <Icon className="h-5 w-5" />
-                    </div>
-                    <span className="font-mono text-xs font-semibold text-zinc-500">
-                      {item.step}
-                    </span>
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[10px] text-[#68707d]">{cap.eyebrow}</span>
+                    <Icon className="h-4 w-4 text-[#a1a7b3]" />
                   </div>
-                  <h3 className="text-base font-semibold text-white">{item.title}</h3>
-                  <div className="mt-0.5 font-mono text-[11px] text-violet-300">
-                    {item.subtitle}
-                  </div>
-                  <p className="mt-2.5 text-xs leading-relaxed text-zinc-400">{item.desc}</p>
-                </motion.div>
+                  <h3 className="mt-4 text-[15px] font-medium text-[#f3f4f6]">{cap.title}</h3>
+                  <p className="mt-2 text-[13px] leading-[1.55] text-[#a1a7b3]">{cap.body}</p>
+                </div>
               );
             })}
           </div>
         </section>
 
-        {/* Cosmic Violet Horizon Portal CTA (Customy Reference Bottom Signature) */}
-        <section className="relative mx-auto max-w-5xl overflow-hidden px-4 py-16 text-center sm:px-6">
-          <div className="pointer-events-none absolute inset-x-0 top-6 flex justify-center">
-            <div
-              className="h-56 w-[520px] rounded-full blur-3xl"
-              style={{
-                background:
-                  "radial-gradient(ellipse at center, rgba(167,139,250,0.45) 0%, rgba(109,40,217,0.2) 50%, transparent 72%)",
-              }}
-            />
-          </div>
-          <div className="liquid-glass relative overflow-hidden rounded-[32px] px-6 py-12 sm:px-12">
-            <div className="pointer-events-none absolute inset-x-12 -top-1 h-[2px] bg-gradient-to-r from-transparent via-violet-200 to-transparent opacity-80" />
-            <p className="font-mono text-[11px] tracking-widest text-violet-300 uppercase">
-              Start Testing Locally
-            </p>
-            <h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">
-              Ready to validate your edge before risking funded fees?
-            </h2>
-            <p className="mx-auto mt-2.5 max-w-lg text-sm text-zinc-400">
-              Open the workbench to run 5m–1D replays across 2 years of cached Massive data, tune
-              leverage, and simulate your prop firm pass probability.
-            </p>
-            <div className="mt-6 flex justify-center">
-              <Link
-                href="/workbench"
-                className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-violet-500 via-indigo-500 to-purple-500 px-7 py-3 text-sm font-semibold text-white shadow-[0_0_36px_rgba(139,92,246,0.5)] transition hover:brightness-110"
-              >
-                <span>Open QuantBench Workbench</span>
-                <ArrowRight className="h-4 w-4" />
-              </Link>
+        {/* Market Coverage Table */}
+        <section id="execution" className="border-t border-[#22252b] py-16">
+          <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <div className="font-mono text-[11px] text-[#68707d] uppercase tracking-wider">
+                Cached Universe
+              </div>
+              <h2 className="mt-2 text-[28px] font-medium tracking-[-0.025em] text-[#f3f4f6]">
+                Six instruments, two full years on disk.
+              </h2>
             </div>
+            <span className="font-mono text-[12px] text-[#68707d]">
+              Base 5m → 15m · 1H · 4H · 1D (UTC)
+            </span>
+          </div>
+
+          <div className="overflow-x-auto rounded-[8px] border border-[#22252b] bg-[#0f1012]">
+            <table className="w-full min-w-[600px] text-left text-[13px]">
+              <thead className="border-b border-[#22252b] bg-[#141619] font-mono text-[11px] text-[#68707d] uppercase">
+                <tr>
+                  <th className="px-4 py-3 font-medium">Symbol</th>
+                  <th className="px-4 py-3 font-medium">Massive Ticker</th>
+                  <th className="px-4 py-3 font-medium">Default Spread</th>
+                  <th className="px-4 py-3 font-medium">Cached 5m Bars</th>
+                  <th className="px-4 py-3 font-medium">Feed Type</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#22252b] font-mono text-[12px]">
+                {SYMBOLS.map((row) => (
+                  <tr key={row.ticker} className="transition-colors hover:bg-[#141619]">
+                    <td className="px-4 py-3 font-medium text-[#f3f4f6]">{row.ticker}</td>
+                    <td className="px-4 py-3 text-[#a1a7b3]">{row.feed}</td>
+                    <td className="px-4 py-3 text-[#a1a7b3] tabular-nums">{row.spread}</td>
+                    <td className="px-4 py-3 text-[#f3f4f6] tabular-nums">{row.bars}</td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`inline-flex items-center gap-1.5 rounded-[4px] border px-2 py-0.5 text-[10px] ${
+                          row.src === "Live"
+                            ? "border-[#0ecb81]/25 bg-[#0ecb81]/10 text-[#0ecb81]"
+                            : "border-[#5e6ad2]/30 bg-[#5e6ad2]/10 text-[#a5b0ff]"
+                        }`}
+                      >
+                        {row.src === "Live" ? "Massive Live" : "Massive ETF Proxy"}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        {/* 4-Step Pipeline Strip */}
+        <section id="architecture" className="border-t border-[#22252b] py-16">
+          <div className="mb-8">
+            <div className="font-mono text-[11px] text-[#68707d] uppercase tracking-wider">
+              Workflow
+            </div>
+            <h2 className="mt-2 text-[28px] font-medium tracking-[-0.025em] text-[#f3f4f6]">
+              From plain-English idea to walk-forward proof.
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 gap-px overflow-hidden rounded-[8px] border border-[#22252b] bg-[#22252b] sm:grid-cols-2 lg:grid-cols-4">
+            {PIPELINE.map((item) => (
+              <div key={item.step} className="bg-[#0f1012] p-5">
+                <div className="font-mono text-[11px] text-[#5e6ad2]">{item.step}</div>
+                <div className="mt-2 text-[15px] font-medium text-[#f3f4f6]">{item.title}</div>
+                <p className="mt-1.5 text-[13px] leading-[1.5] text-[#a1a7b3]">{item.detail}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Bottom CTA Band */}
+        <section className="border-t border-[#22252b] py-16">
+          <div className="flex flex-col items-start justify-between gap-6 rounded-[8px] border border-[#22252b] bg-[#0f1012] p-7 sm:flex-row sm:items-center sm:p-9">
+            <div>
+              <h2 className="text-[22px] font-medium tracking-[-0.02em] text-[#f3f4f6]">
+                Ready to test your next edge?
+              </h2>
+              <p className="mt-1.5 text-[14px] text-[#a1a7b3]">
+                Everything runs locally against your Parquet cache—no broker lock-in, no paywalls.
+              </p>
+            </div>
+            <Link
+              href="/workbench"
+              className="inline-flex shrink-0 items-center gap-2 rounded-[6px] bg-[#f3f4f6] px-4 py-2.5 text-[14px] font-medium text-[#08090a] transition-colors hover:bg-white"
+            >
+              <span>Launch Workbench</span>
+              <ArrowRight className="h-4 w-4" />
+            </Link>
           </div>
         </section>
       </main>
 
-      {/* Minimal Cosmic Liquid-Glass Footer */}
-      <footer className="relative z-10 border-t border-white/8 bg-[#04030A]/75 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-4 px-4 py-8 sm:flex-row sm:items-center sm:px-6 lg:px-8">
-          <div className="flex items-center gap-2.5 text-xs text-zinc-500">
-            <span className="font-semibold text-zinc-200">quantbench</span>
-            <span>&bull;</span>
-            <span>Local-First CFD Quant Workbench</span>
+      {/* Minimal 1px Hairline Footer */}
+      <footer className="relative z-10 border-t border-[#22252b] bg-[#08090a]">
+        <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-3 px-5 py-6 text-[12px] text-[#68707d] sm:px-6">
+          <div className="flex items-center gap-2">
+            <Layers className="h-3.5 w-3.5 text-[#a1a7b3]" />
+            <span>QuantBench · Local-First CFD Research Workbench</span>
           </div>
-
-          <div
-            data-testid="health-status-badge"
-            className="liquid-pill inline-flex items-center gap-2 rounded-full px-4 py-1.5 font-mono text-xs text-zinc-200"
-          >
-            <span
-              className={`h-2 w-2 rounded-full ${
-                healthOffline
-                  ? "bg-amber-300"
-                  : health?.engine === "ready"
-                  ? "bg-emerald-300 shadow-[0_0_8px_#6EE7B7]"
-                  : "bg-zinc-500"
-              }`}
-            />
-            {healthOffline ? (
-              <span>Local API Offline &bull; Start uvicorn on :8000</span>
-            ) : health ? (
-              <span>
-                Local Engine Ready &bull;{" "}
-                {health.groq_configured
-                  ? "Groq API Ready"
-                  : "Groq API Ready (Add Key in .env)"}
-              </span>
-            ) : (
-              <span>Checking Local Engine…</span>
-            )}
+          <div className="flex items-center gap-2 font-mono text-[11px] text-[#a1a7b3]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#0ecb81]" />
+            <span>Local Engine Ready · {groqStatus}</span>
           </div>
         </div>
       </footer>

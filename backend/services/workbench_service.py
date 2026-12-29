@@ -178,11 +178,13 @@ class WorkbenchService:
         cache_dir: Path | None = None,
         runs_dir: Path | None = None,
         client: MassiveClient | None = None,
+        generated_dir: Path | None = None,
     ) -> None:
         self.cache = ParquetBarCache(base_dir=cache_dir or DATA_PARQUET_DIR)
         self.runs_dir = Path(runs_dir) if runs_dir is not None else RUNS_DIR
         self.runs_dir.mkdir(parents=True, exist_ok=True)
         self.client = client or MassiveClient()
+        self.generated_dir = generated_dir
 
     def health(self) -> dict[str, Any]:
         settings = get_settings()
@@ -203,7 +205,7 @@ class WorkbenchService:
         return {
             "symbols": symbols_cfg.model_dump(),
             "broker": broker_cfg.model_dump(),
-            "strategies": list_strategies(),
+            "strategies": list_strategies(generated_dir=self.generated_dir),
         }
 
     def ingest_data(self, req: IngestRequest) -> dict[str, Any]:
@@ -308,7 +310,9 @@ class WorkbenchService:
         df, data_source = self._ensure_bars(
             req.symbol, req.timeframe, start_dt, end_dt, req.dry_run, req.seed
         )
-        strategy = create_strategy(req.strategy_name, req.strategy_params)
+        strategy = create_strategy(
+            req.strategy_name, req.strategy_params, generated_dir=self.generated_dir
+        )
         run_type = "paper" if req.run_type == "paper" else "backtest"
         res = run_replay(
             symbol=req.symbol,
@@ -337,7 +341,9 @@ class WorkbenchService:
             symbol=req.symbol,
             timeframe=req.timeframe,
             bars_df=df,
-            strategy_factory=lambda p: create_strategy(req.strategy_name, p),
+            strategy_factory=lambda p: create_strategy(
+                req.strategy_name, p, generated_dir=self.generated_dir
+            ),
             base_params=req.strategy_params or None,
             data_source=data_source,
             broker_override=req.broker_override,

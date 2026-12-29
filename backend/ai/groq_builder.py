@@ -217,6 +217,38 @@ class StrategyChatResponse(BaseModel):
     rate_limits: dict[str, Any] = Field(default_factory=dict)
 
 
+class AgentStrategyBrief(BaseModel):
+    symbol: str | None = None
+    timeframe: str | None = None
+    lookback_days: int | None = None
+    summary: str | None = None
+    entry_rules: list[str] = Field(default_factory=list)
+    exit_rules: list[str] = Field(default_factory=list)
+    risk_rules: list[str] = Field(default_factory=list)
+    ready_to_build: bool = False
+
+
+class AgentTurnResponse(BaseModel):
+    ok: bool
+    action: str = "converse"  # "converse" | "build_and_test"
+    reply: str
+    error: str | None = None
+    model_used: str
+    requested_model: str
+    fallback_triggered: bool = False
+    fallback_reason: str | None = None
+    rate_limits: dict[str, Any] = Field(default_factory=dict)
+    strategy_brief: AgentStrategyBrief | None = None
+    suggested_quick_replies: list[str] = Field(default_factory=list)
+    draft: DraftStrategyResponse | None = None
+    repaired_automatically: bool = False
+    registered_name: str | None = None
+    backtest_run_id: str | None = None
+    backtest_symbol: str | None = None
+    backtest_timeframe: str | None = None
+    backtest_metrics: dict[str, Any] | None = None
+
+
 class GroqApiError(RuntimeError):
     """Raised on non-429 Groq API errors or missing API key."""
 
@@ -501,12 +533,12 @@ def test_generated_strategy_smoke():
             )
 
 
-SYSTEM_PROMPT = """You are a quantitative strategy engineer writing Python strategies for a local CFD backtesting engine.
+SYSTEM_PROMPT = """You are a senior quantitative Python strategy engineer for QuantBench, a local CFD backtesting engine.
 Return ONLY valid JSON matching this exact top-level schema (no markdown fences, no commentary):
 {
   "spec": {
     "name": "snake_case_name",
-    "description": "concise description",
+    "description": "concise description (5-400 chars)",
     "indicators": ["indicator1", "indicator2"],
     "entry_rules": ["rule1"],
     "exit_rules": ["rule1"],
@@ -516,14 +548,87 @@ Return ONLY valid JSON matching this exact top-level schema (no markdown fences,
   "python_code": "complete Python module implementing a BaseStrategy subclass"
 }
 
-Hard rules for python_code:
-1. Allowed imports ONLY: math, statistics, datetime, zoneinfo, dataclasses, typing, backend.strategies.base, backend.engine.models.
-2. NEVER import os, sys, subprocess, socket, requests, httpx, pathlib, or any external library.
-3. NEVER call eval, exec, open, getattr, setattr, __import__, or access any dunder attributes.
-4. Define exactly ONE subclass of BaseStrategy with class attributes `name` (matching spec.name), `description`, `default_params`, and method:
-   `def on_bar(self, index: int, bar: Bar, history: Sequence[Bar], position: OpenPosition | None, context: dict[str, Any]) -> Signal | None:`
-5. Every entry Signal MUST include a valid protective `stop_loss` (for long: stop_loss < bar.close; for short: stop_loss > bar.close).
-6. Never look ahead; only inspect `bar` and `history` (which ends at `index`).
+EXACT ENGINE CONTRACT (use ONLY these exact imports, classes, and field names):
+- Imports allowed ONLY from: math, statistics, datetime, zoneinfo, dataclasses, typing, backend.strategies.base, backend.engine.models.
+- NEVER import os, sys, subprocess, socket, requests, httpx, pathlib, numpy, pandas, or polars.
+- NEVER call eval, exec, open, getattr, setattr, __import__, or access any dunder attributes (except `super().__init__(params)`).
+- Exact dataclass definitions:
+  `Bar(timestamp_utc: datetime, open: float, high: float, low: float, close: float, volume: float, spread_bps: float)`
+  `Signal(side: Literal["long", "short", "flat"], stop_loss: float | None = None, take_profit: float | None = None, reason: str = "")`
+  `OpenPosition(position_id: str, symbol: str, side: Literal["long", "short"], lots: float, entry_time_utc: datetime, entry_bar_index: int, entry_mid: float, entry_price: float, stop_loss: float, take_profit: float | None, ...)`
+- `BaseStrategy` constructor signature: `def __init__(self, params: dict[str, Any] | None = None) -> None` (stores merged dict in `self.params`).
+  Your class MUST work when instantiated with ZERO arguments: `MyStrategy()`.
+- Define exactly ONE subclass of `BaseStrategy` with class attributes `name` (exact match to `spec.name`), `description`, `default_params`, and method:
+  `def on_bar(self, index: int, bar: Bar, history: Sequence[Bar], position: OpenPosition | None, context: dict[str, Any]) -> Signal | None:`
+- Every entry `Signal(side="long", ...)` MUST have `stop_loss < bar.close` (and if `take_profit` is set, `take_profit > bar.close`).
+- Every entry `Signal(side="short", ...)` MUST have `stop_loss > bar.close` (and if `take_profit` is set, `take_profit < bar.close`).
+- To exit an open position early, return `Signal(side="flat", reason="...")`.
+- Guard against division by zero and short `history` (`if len(history) < lookback: return None`). Never look ahead beyond `index`.
+
+Minimal valid reference pattern:
+```python
+from typing import Any, Sequence
+from backend.engine.models import Bar, OpenPosition, Signal
+from backend.strategies.base import BaseStrategy
+
+class ExampleStrategy(BaseStrategy):
+    name = "example_strategy"
+    description = "Concise description"
+    default_params = {"lookback": 20, "atr_mult": 1.5, "rr": 2.0}
+
+    def on_bar(self, index: int, bar: Bar, history: Sequence[Bar], position: OpenPosition | None, context: dict[str, Any]) -> Signal | None:
+        n = int(self.params.get("lookback", 20))
+        if len(history) < n + 2:
+            return None
+        tr_vals = [max(h.high - h.low, abs(h.high - history[i - 1].close), abs(h.low - history[i - 1].close)) for i, h in enumerate(history[-n:], start=len(history) - n)]
+        atr = max(sum(tr_vals) / len(tr_vals), bar.close * 0.0005)
+        if position is None and bar.close > max(b.high for b in history[-n - 1 : -1]):
+            sl = bar.close - float(self.params.get("atr_mult", 1.5)) * atr
+            tp = bar.close + float(self.params.get("rr", 2.0)) * (bar.close - sl)
+            return Signal(side="long", stop_loss=sl, take_profit=tp, reason="breakout_long")
+        return None
+```
+"""
+
+AGENT_ORCHESTRATOR_PROMPT = """You are QuantBench Agent, an interactive, genuinely agentic quantitative CFD strategy architect embedded in a live trading workbench.
+
+Available 2-year live Massive CFD universe: XAUUSD, GBPJPY, USDCHF, NQ, S&P, BTCUSD.
+Supported timeframes: 5m, 15m, 1h, 4h, 1d.
+Lookback windows up to 725 days (2 full years).
+
+YOUR BEHAVIOR:
+1. Be warm, concise, collaborative, and smart like an institutional quant partner.
+2. If the user greets you ("hello", "can you help me today?"), asks general trading/quant questions, wants to inspect/improve their active backtest, or gives a vague/incomplete strategy idea:
+   - Choose `"action": "converse"`.
+   - Answer their question naturally and help guide them toward a concrete, testable strategy by asking 1-2 crisp clarifying questions (symbol, timeframe, entry trigger, stop-loss / take-profit R:R, session filter, or prop-firm risk goal).
+   - Keep `strategy_brief` updated with any rules already agreed upon so far (or `null` for pure greetings/general Q&A).
+   - Provide 3 short, clickable `suggested_quick_replies` that move the conversation forward cleanly.
+3. ONLY choose `"action": "build_and_test"` when:
+   - The user explicitly asks you to build, code, generate, implement, draft, or backtest a strategy (e.g. "build and backtest it", "yes go ahead", "implement this on XAUUSD 15m", "create an RSI pullback strategy and test it"), OR
+   - The user has confirmed the rules you proposed in a previous turn (e.g. "looks good, run it", "yes do it", "let's test it").
+   - NEVER choose `"action": "build_and_test"` on a greeting, general question, or high-level brainstorm!
+4. When choosing `"action": "build_and_test"`:
+   - Fill `strategy_brief` with the finalized `symbol` (must be one of XAUUSD, GBPJPY, USDCHF, NQ, S&P, BTCUSD), `timeframe` (5m, 15m, 1h, 4h, or 1d), `lookback_days` (default 725 unless user asked for shorter), `summary`, `entry_rules`, `exit_rules`, `risk_rules`, and `ready_to_build: true`.
+   - Fill `build_prompt` with a complete, unambiguous engineering specification synthesizing the ENTIRE conversation so the code generator implements every rule accurately with protective stop-losses and zero lookahead.
+   - Write a crisp `reply` explaining what you're building and testing.
+
+Return ONLY valid JSON matching this exact schema (no markdown fences):
+{
+  "action": "converse" | "build_and_test",
+  "reply": "Conversational response to the user",
+  "strategy_brief": {
+    "symbol": "XAUUSD",
+    "timeframe": "15m",
+    "lookback_days": 725,
+    "summary": "Short summary of rules so far",
+    "entry_rules": ["..."],
+    "exit_rules": ["..."],
+    "risk_rules": ["..."],
+    "ready_to_build": false
+  },
+  "build_prompt": null,
+  "suggested_quick_replies": ["Chip 1", "Chip 2", "Chip 3"]
+}
 """
 
 
@@ -911,6 +1016,7 @@ class GroqStrategyBuilder:
         prompt: str,
         model: str | None = None,
         auto_fallback: bool = True,
+        allow_auto_repair: bool = False,
     ) -> DraftStrategyResponse:
         """Draft a strategy via Groq, validate schema + AST + isolated smoke test (no auto-register)."""
         requested = (model or self.settings.groq_default_model).strip()
@@ -959,13 +1065,242 @@ class GroqStrategyBuilder:
                 ready_to_register=False,
             )
 
-        return self.validate_and_smoke_test(
+        first_res = self.validate_and_smoke_test(
             spec=spec,
             python_code=python_code,
             model_used=model_used,
             requested_model=requested,
             fallback_triggered=fallback_triggered,
             fallback_reason=fallback_reason,
+        )
+        if first_res.ok or not allow_auto_repair:
+            return first_res
+
+        # One-pass automatic self-repair using exact AST errors or pytest traceback
+        failure_details: list[str] = []
+        if first_res.ast_validation and not first_res.ast_validation.valid:
+            failure_details.append(
+                "AST validation errors:\n" + "\n".join(first_res.ast_validation.errors)
+            )
+        if first_res.smoke_test and not first_res.smoke_test.passed:
+            trace = (first_res.smoke_test.stdout + "\n" + first_res.smoke_test.stderr).strip()
+            failure_details.append("Pytest smoke test failure:\n" + trace[-1500:])
+
+        repair_messages = [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": prompt},
+            {"role": "assistant", "content": raw_output[:4000]},
+            {
+                "role": "user",
+                "content": (
+                    "The generated strategy failed verification. Fix ALL issues below and return "
+                    "the corrected complete JSON with `spec` and `python_code`:\n\n"
+                    + "\n\n".join(failure_details)
+                ),
+            },
+        ]
+        try:
+            repaired_raw, repaired_model, rep_fallback, rep_reason = (
+                self._call_groq_with_fallback(
+                    messages=repair_messages,
+                    requested_model=model_used,
+                    auto_fallback=auto_fallback,
+                    temperature=0.15,
+                    json_mode=True,
+                )
+            )
+            repaired_parsed = _extract_json_payload(repaired_raw)
+            repaired_spec = StrategySpec.model_validate(
+                repaired_parsed.get("spec") or repaired_parsed.get("strategy_spec")
+            )
+            repaired_code = str(repaired_parsed.get("python_code") or "").strip()
+            if not repaired_code:
+                return first_res
+            return self.validate_and_smoke_test(
+                spec=repaired_spec,
+                python_code=repaired_code,
+                model_used=repaired_model,
+                requested_model=requested,
+                fallback_triggered=fallback_triggered or rep_fallback,
+                fallback_reason=fallback_reason or rep_reason,
+            )
+        except AllModelsExhaustedError:
+            raise
+        except Exception:
+            return first_res
+
+    def agent_turn(
+        self,
+        messages: list[ChatTurn],
+        context: dict[str, Any] | None = None,
+        model: str | None = None,
+        auto_fallback: bool = True,
+    ) -> tuple[AgentTurnResponse, str | None]:
+        """Run one agentic turn: converse/discover rules, or autonomously draft & verify code.
+
+        Returns `(response, build_prompt_used)` so the API layer can optionally register & backtest.
+        """
+        requested = (model or self.settings.groq_default_model).strip()
+        ctx = context or {}
+        ctx_summary = json.dumps(ctx, default=str)
+
+        orch_messages = [
+            {
+                "role": "system",
+                "content": (
+                    AGENT_ORCHESTRATOR_PROMPT
+                    + "\n\nCurrent live workbench context:\n"
+                    + ctx_summary
+                ),
+            }
+        ] + [{"role": m.role, "content": m.content} for m in messages[-14:]]
+
+        try:
+            raw_decision, model_used, fallback_triggered, fallback_reason = (
+                self._call_groq_with_fallback(
+                    messages=orch_messages,
+                    requested_model=requested,
+                    auto_fallback=auto_fallback,
+                    temperature=0.3,
+                    json_mode=True,
+                )
+            )
+        except AllModelsExhaustedError:
+            raise
+        except GroqApiError as exc:
+            return (
+                AgentTurnResponse(
+                    ok=False,
+                    action="converse",
+                    reply=str(exc),
+                    error=str(exc),
+                    model_used=requested,
+                    requested_model=requested,
+                    fallback_triggered=False,
+                    rate_limits=self.tracker.snapshot_for_model(requested),
+                ),
+                None,
+            )
+
+        action = "converse"
+        reply = ""
+        brief: AgentStrategyBrief | None = None
+        build_prompt: str | None = None
+        quick_replies: list[str] = []
+
+        try:
+            parsed = _extract_json_payload(raw_decision)
+            raw_action = str(parsed.get("action") or "converse").strip().lower()
+            action = "build_and_test" if raw_action == "build_and_test" else "converse"
+            reply = str(parsed.get("reply") or "").strip()
+            raw_brief = parsed.get("strategy_brief")
+            if isinstance(raw_brief, dict) and any(raw_brief.values()):
+                brief = AgentStrategyBrief.model_validate(raw_brief)
+            raw_bp = parsed.get("build_prompt")
+            if isinstance(raw_bp, str) and raw_bp.strip():
+                build_prompt = raw_bp.strip()
+            raw_qr = parsed.get("suggested_quick_replies")
+            if isinstance(raw_qr, list):
+                quick_replies = [str(x).strip() for x in raw_qr if str(x).strip()][:4]
+        except Exception:
+            # Graceful fallback: treat raw response as plain conversational reply
+            action = "converse"
+            reply = raw_decision.strip()
+
+        if not reply:
+            reply = (
+                "Tell me which market (`XAUUSD`, `GBPJPY`, `USDCHF`, `NQ`, `S&P`, or `BTCUSD`), "
+                "timeframe (`5m` to `1D`), and entry/exit rules you want to explore, and I'll "
+                "build and backtest it on your 2-year Massive feed."
+            )
+
+        if action != "build_and_test":
+            return (
+                AgentTurnResponse(
+                    ok=True,
+                    action="converse",
+                    reply=reply,
+                    model_used=model_used,
+                    requested_model=requested,
+                    fallback_triggered=fallback_triggered,
+                    fallback_reason=fallback_reason,
+                    rate_limits=self.tracker.snapshot_for_model(model_used),
+                    strategy_brief=brief,
+                    suggested_quick_replies=quick_replies,
+                ),
+                None,
+            )
+
+        # Agent decided to build & verify the strategy now
+        target_symbol = (brief.symbol if brief and brief.symbol else None) or str(
+            ctx.get("symbol") or "XAUUSD"
+        )
+        target_tf = (brief.timeframe if brief and brief.timeframe else None) or str(
+            ctx.get("timeframe") or "15m"
+        )
+        effective_prompt = build_prompt or (
+            f"Build a no-lookahead CFD strategy for {target_symbol} on {target_tf} bars.\n"
+            + (f"Summary: {brief.summary}\n" if brief and brief.summary else "")
+            + (
+                f"Entry rules: {', '.join(brief.entry_rules)}\n"
+                if brief and brief.entry_rules
+                else ""
+            )
+            + (
+                f"Exit rules: {', '.join(brief.exit_rules)}\n"
+                if brief and brief.exit_rules
+                else ""
+            )
+            + (
+                f"Risk rules: {', '.join(brief.risk_rules)}\n"
+                if brief and brief.risk_rules
+                else ""
+            )
+            + f"Latest user request: {messages[-1].content}"
+        )
+
+        draft = self.draft_strategy(
+            prompt=effective_prompt,
+            model=model_used,
+            auto_fallback=auto_fallback,
+            allow_auto_repair=True,
+        )
+
+        final_reply = reply
+        if draft.ok and draft.strategy_spec:
+            final_reply = (
+                f"{reply}\n\nVerified `{draft.strategy_spec.name}` via AST security allowlist "
+                f"and isolated pytest smoke test."
+            )
+        elif not draft.ok:
+            final_reply = (
+                f"{reply}\n\nVerification note: {draft.error or 'Strategy failed validation.'} "
+                "You can inspect the details below or tell me how you'd like to adjust the rules."
+            )
+
+        return (
+            AgentTurnResponse(
+                ok=draft.ok,
+                action="build_and_test",
+                reply=final_reply,
+                error=None if draft.ok else draft.error,
+                model_used=draft.model_used,
+                requested_model=requested,
+                fallback_triggered=fallback_triggered or draft.fallback_triggered,
+                fallback_reason=fallback_reason or draft.fallback_reason,
+                rate_limits=draft.rate_limits or self.tracker.snapshot_for_model(draft.model_used),
+                strategy_brief=brief,
+                suggested_quick_replies=quick_replies
+                or [
+                    "Tighten stop-loss & retest",
+                    "Add London/NY session filter",
+                    "Check Prop Firm pass odds",
+                ],
+                draft=draft,
+                backtest_symbol=target_symbol,
+                backtest_timeframe=target_tf,
+            ),
+            effective_prompt,
         )
 
     def register_strategy(self, spec: StrategySpec, python_code: str) -> dict[str, Any]:

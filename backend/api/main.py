@@ -13,6 +13,8 @@ from backend.ai.groq_builder import (
     GroqStrategyBuilder,
     StrategySpec,
 )
+from backend.config import load_symbols_config
+from backend.engine.models import BrokerOverride
 from backend.engine.prop_firm import PropFirmConfig
 from backend.services.workbench_service import (
     BacktestRequest,
@@ -43,6 +45,19 @@ class StrategyChatRequest(BaseModel):
     context: dict[str, object] = Field(default_factory=dict)
     model: str | None = None
     auto_fallback: bool = True
+
+
+class AgentTurnRequest(BaseModel):
+    messages: list[ChatTurn] = Field(..., min_length=1, max_length=24)
+    context: dict[str, object] = Field(default_factory=dict)
+    model: str | None = None
+    auto_fallback: bool = True
+    auto_backtest: bool = True
+    symbol: str = "XAUUSD"
+    timeframe: str = "5m"
+    lookback_days: int = Field(default=725, ge=2, le=1825)
+    dry_run: bool = False
+    broker_override: BrokerOverride = Field(default_factory=BrokerOverride)
 
 
 def create_app(
@@ -187,6 +202,83 @@ def create_app(
             return result.model_dump()
         except AllModelsExhaustedError as exc:
             return JSONResponse(status_code=429, content=exc.to_payload())
+
+    @app.post("/api/ai/agent")
+    def agent_turn(req: AgentTurnRequest):
+        try:
+            result, _ = builder.agent_turn(
+                messages=req.messages,
+                context=req.context,
+                model=req.model,
+                auto_fallback=req.auto_fallback,
+            )
+        except AllModelsExhaustedError as exc:
+            return JSONResponse(status_code=429, content=exc.to_payload())
+
+        if (
+            req.auto_backtest
+            and result.action == "build_and_test"
+            and result.draft is not None
+            and result.draft.ready_to_register
+            and result.draft.strategy_spec is not None
+            and result.draft.python_code
+        ):
+            valid_symbols = set(load_symbols_config().symbols.keys())
+            target_symbol = (
+                result.backtest_symbol
+                if result.backtest_symbol in valid_symbols
+                else req.symbol
+            )
+            valid_tfs = {"5m", "15m", "1h", "4h", "1d"}
+            target_tf = (
+                result.backtest_timeframe
+                if result.backtest_timeframe in valid_tfs
+                else req.timeframe
+            )
+            target_lookback = (
+                result.strategy_brief.lookback_days
+                if (
+                    result.strategy_brief
+                    and result.strategy_brief.lookback_days
+                    and 2 <= result.strategy_brief.lookback_days <= 1825
+                )
+                else req.lookback_days
+            )
+            try:
+                reg = builder.register_strategy(
+                    spec=result.draft.strategy_spec,
+                    python_code=result.draft.python_code,
+                )
+                bt = svc.run_backtest(
+                    BacktestRequest(
+                        symbol=target_symbol,
+                        timeframe=target_tf,
+                        strategy_name=reg["name"],
+                        lookback_days=target_lookback,
+                        dry_run=req.dry_run,
+                        broker_override=req.broker_override,
+                    )
+                )
+                m = bt["metrics"]
+                result.registered_name = reg["name"]
+                result.backtest_run_id = bt["run_id"]
+                result.backtest_symbol = target_symbol
+                result.backtest_timeframe = target_tf
+                result.backtest_metrics = m
+                result.reply = (
+                    f"{result.reply}\n\n"
+                    f"Backtested `{reg['name']}` on **{target_symbol} ({target_tf}, {target_lookback}d)**: "
+                    f"Return **{m['total_return_pct']:+.2f}%** | Sharpe **{m['sharpe_ratio']:.2f}** | "
+                    f"PF **{m['profit_factor']:.2f}** | Max DD **{m['max_drawdown_pct']:.2f}%** | "
+                    f"**{m['trade_count']}** trades. Loaded onto your chart & Prop Firm Lab below!"
+                )
+            except Exception as exc:
+                result.reply = (
+                    f"{result.reply}\n\nNote: Strategy passed verification, but auto-backtest "
+                    f"encountered an issue: {exc}. You can still register & run it manually below."
+                )
+
+        return result.model_dump()
 
     return app
 

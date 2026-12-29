@@ -331,6 +331,38 @@ export interface StrategyChatResponse {
   rate_limits: RateLimitsSnapshot;
 }
 
+export interface AgentStrategyBrief {
+  symbol: string | null;
+  timeframe: string | null;
+  lookback_days: number | null;
+  summary: string | null;
+  entry_rules: string[];
+  exit_rules: string[];
+  risk_rules: string[];
+  ready_to_build: boolean;
+}
+
+export interface AgentTurnResponse {
+  ok: boolean;
+  action: "converse" | "build_and_test";
+  reply: string;
+  error: string | null;
+  model_used: string;
+  requested_model: string;
+  fallback_triggered: boolean;
+  fallback_reason: string | null;
+  rate_limits: RateLimitsSnapshot;
+  strategy_brief: AgentStrategyBrief | null;
+  suggested_quick_replies: string[];
+  draft: DraftStrategyResponse | null;
+  repaired_automatically?: boolean;
+  registered_name: string | null;
+  backtest_run_id: string | null;
+  backtest_symbol: string | null;
+  backtest_timeframe: string | null;
+  backtest_metrics: RunMetrics | null;
+}
+
 export interface ExhaustedQuotaError {
   exhaustedAll: true;
   detail: string;

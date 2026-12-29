@@ -19,11 +19,12 @@ BUILTIN_STRATEGIES: dict[str, type[BaseStrategy]] = {
 }
 
 
-def _load_generated_strategies() -> dict[str, type[BaseStrategy]]:
+def _load_generated_strategies(generated_dir: Path | None = None) -> dict[str, type[BaseStrategy]]:
     found: dict[str, type[BaseStrategy]] = {}
-    if not GENERATED_DIR.exists():
+    target_dir = generated_dir or GENERATED_DIR
+    if not target_dir.exists():
         return found
-    for py_file in sorted(GENERATED_DIR.glob("*.py")):
+    for py_file in sorted(target_dir.glob("*.py")):
         if py_file.name.startswith("_"):
             continue
         module_name = f"backend.strategies.generated.{py_file.stem}"
@@ -41,8 +42,8 @@ def _load_generated_strategies() -> dict[str, type[BaseStrategy]]:
     return found
 
 
-def list_strategies() -> list[dict[str, Any]]:
-    all_strats = {**BUILTIN_STRATEGIES, **_load_generated_strategies()}
+def list_strategies(generated_dir: Path | None = None) -> list[dict[str, Any]]:
+    all_strats = {**BUILTIN_STRATEGIES, **_load_generated_strategies(generated_dir)}
     result: list[dict[str, Any]] = []
     for name, cls in sorted(all_strats.items()):
         result.append(
@@ -56,8 +57,12 @@ def list_strategies() -> list[dict[str, Any]]:
     return result
 
 
-def create_strategy(name: str, params: dict[str, Any] | None = None) -> BaseStrategy:
-    all_strats = {**BUILTIN_STRATEGIES, **_load_generated_strategies()}
+def create_strategy(
+    name: str,
+    params: dict[str, Any] | None = None,
+    generated_dir: Path | None = None,
+) -> BaseStrategy:
+    all_strats = {**BUILTIN_STRATEGIES, **_load_generated_strategies(generated_dir)}
     if name not in all_strats:
         raise ValueError(f"Unknown strategy '{name}'. Available: {sorted(all_strats.keys())}")
     return all_strats[name](params=params)

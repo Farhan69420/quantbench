@@ -366,3 +366,146 @@ def test_invalid_schema_rejected() -> None:
     assert res.error is not None and "Schema validation failed" in res.error
     with pytest.raises(ValueError):
         builder.register_strategy(StrategySpec.model_validate(VALID_SPEC_DICT), "import os\n")
+
+
+def test_agent_conversational_greeting_does_not_generate_code() -> None:
+    converse_json = json.dumps(
+        {
+            "action": "converse",
+            "reply": "Hey! I'm ready to help you design and backtest a CFD strategy. Which market and style are you aiming for?",
+            "strategy_brief": None,
+            "build_prompt": None,
+            "suggested_quick_replies": [
+                "Gold 15m London Breakout",
+                "NQ 5m EMA Pullback",
+                "Audit active run",
+            ],
+        }
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return _groq_ok_response(converse_json, rem_req="97")
+
+    builder = GroqStrategyBuilder(
+        settings=_test_settings(),
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    resp, bp = builder.agent_turn(
+        messages=[ChatTurn(role="user", content="hello will you help me today")],
+        context={"symbol": "XAUUSD", "timeframe": "5m"},
+    )
+    assert resp.ok is True
+    assert resp.action == "converse"
+    assert resp.draft is None
+    assert bp is None
+    assert "backtest" in resp.reply.lower()
+    assert len(resp.suggested_quick_replies) == 3
+
+
+def test_draft_strategy_auto_repairs_smoke_test_failure() -> None:
+    broken_code = """
+from typing import Any, Sequence
+from backend.engine.models import Bar, OpenPosition, Signal
+from backend.strategies.base import BaseStrategy
+
+class MomentumPullbackTest(BaseStrategy):
+    name = "momentum_pullback_test"
+    description = "Broken first draft"
+    default_params = {}
+
+    def on_bar(self, index: int, bar: Bar, history: Sequence[Bar], position: OpenPosition | None, context: dict[str, Any]) -> Signal | None:
+        return Signal(direction="BUY")  # wrong kwarg triggers runtime TypeError in smoke test
+"""
+    call_count = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        call_count["n"] += 1
+        if call_count["n"] == 1:
+            return _groq_ok_response(
+                json.dumps({"spec": VALID_SPEC_DICT, "python_code": broken_code}),
+                rem_req="96",
+            )
+        return _groq_ok_response(
+            json.dumps({"spec": VALID_SPEC_DICT, "python_code": VALID_STRATEGY_CODE}),
+            rem_req="95",
+        )
+
+    builder = GroqStrategyBuilder(
+        settings=_test_settings(),
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    res = builder.draft_strategy("Build momentum pullback", allow_auto_repair=True)
+    assert call_count["n"] == 2
+    assert res.ok is True
+    assert res.ready_to_register is True
+    assert res.smoke_test is not None and res.smoke_test.passed is True
+
+
+def test_agent_endpoint_builds_registers_and_backtests(tmp_path: Path) -> None:
+    from fastapi.testclient import TestClient
+    from backend.api.main import create_app
+    from backend.services.workbench_service import WorkbenchService
+
+    build_decision = json.dumps(
+        {
+            "action": "build_and_test",
+            "reply": "Building and backtesting your momentum pullback strategy on XAUUSD 15m.",
+            "strategy_brief": {
+                "symbol": "XAUUSD",
+                "timeframe": "15m",
+                "lookback_days": 5,
+                "summary": "Simple momentum pullback with 2R take-profit",
+                "entry_rules": ["2 consecutive green candles"],
+                "exit_rules": ["1% stop, 2% take-profit"],
+                "risk_rules": ["1% risk per trade"],
+                "ready_to_build": True,
+            },
+            "build_prompt": "Implement momentum_pullback_test on XAUUSD 15m.",
+            "suggested_quick_replies": ["Tighten stop", "Add session filter"],
+        }
+    )
+    call_count = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        call_count["n"] += 1
+        if call_count["n"] == 1:
+            return _groq_ok_response(build_decision, rem_req="94")
+        return _groq_ok_response(
+            json.dumps({"spec": VALID_SPEC_DICT, "python_code": VALID_STRATEGY_CODE}),
+            rem_req="93",
+        )
+
+    gen_dir = tmp_path / "generated"
+    svc = WorkbenchService(
+        cache_dir=tmp_path / "parquet",
+        runs_dir=tmp_path / "runs",
+        generated_dir=gen_dir,
+    )
+    builder = GroqStrategyBuilder(
+        settings=_test_settings(),
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+        generated_dir=gen_dir,
+    )
+    app = create_app(service=svc, ai_builder=builder)
+    client = TestClient(app)
+
+    r = client.post(
+        "/api/ai/agent",
+        json={
+            "messages": [{"role": "user", "content": "Yes, build and backtest it on XAUUSD 15m"}],
+            "context": {"symbol": "XAUUSD", "timeframe": "15m"},
+            "auto_backtest": True,
+            "symbol": "XAUUSD",
+            "timeframe": "15m",
+            "lookback_days": 5,
+            "dry_run": True,
+        },
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["ok"] is True
+    assert body["action"] == "build_and_test"
+    assert body["registered_name"] == VALID_SPEC_DICT["name"]
+    assert body["backtest_run_id"] is not None
+    assert body["backtest_metrics"] is not None
+    assert "Backtested" in body["reply"]

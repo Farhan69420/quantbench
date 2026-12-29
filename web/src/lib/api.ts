@@ -1,4 +1,5 @@
 import type {
+  AgentTurnResponse,
   AiModelsResponse,
   DraftStrategyResponse,
   ExhaustedQuotaError,
@@ -199,6 +200,37 @@ export function chatStrategyApi(
       context,
       model: model || null,
       auto_fallback: autoFallback,
+    }),
+  });
+}
+
+export interface AgentTurnPayload {
+  messages: Array<{ role: "user" | "assistant"; content: string }>;
+  context: Record<string, unknown>;
+  model?: string;
+  auto_fallback?: boolean;
+  auto_backtest?: boolean;
+  symbol: string;
+  timeframe: Timeframe;
+  lookback_days: number;
+  dry_run: boolean;
+  broker_override: BacktestPayload["broker_override"];
+}
+
+export function agentTurnApi(payload: AgentTurnPayload): Promise<AgentTurnResponse> {
+  return apiFetch<AgentTurnResponse>("/api/ai/agent", {
+    method: "POST",
+    body: JSON.stringify({
+      messages: payload.messages,
+      context: payload.context,
+      model: payload.model || null,
+      auto_fallback: payload.auto_fallback ?? true,
+      auto_backtest: payload.auto_backtest ?? true,
+      symbol: payload.symbol,
+      timeframe: payload.timeframe,
+      lookback_days: payload.lookback_days,
+      dry_run: payload.dry_run,
+      broker_override: payload.broker_override,
     }),
   });
 }

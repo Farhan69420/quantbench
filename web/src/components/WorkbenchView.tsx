@@ -61,7 +61,7 @@ function formatCurrency(v: number): string {
 
 export default function WorkbenchView() {
   const searchParams = useSearchParams();
-  const [activeNav, setActiveNav] = useState<NavSection>("overview");
+  const [activeNav, setActiveNav] = useState<NavSection>("agent");
   const [config, setConfig] = useState<WorkbenchConfig | null>(null);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [aiModels, setAiModels] = useState<GroqModelStatus[]>([]);
@@ -317,6 +317,21 @@ export default function WorkbenchView() {
     }
   };
 
+  const handleAgentBacktestComplete = async (payload: {
+    runId: string;
+    strategyName: string;
+    symbol: string;
+    timeframe: Timeframe;
+  }) => {
+    const [cfg, updatedRuns] = await Promise.all([fetchConfig(), fetchRuns()]);
+    setConfig(cfg);
+    setRuns(updatedRuns.runs);
+    setStrategyName(payload.strategyName);
+    setSymbol(payload.symbol);
+    setTimeframe(payload.timeframe);
+    await loadRunDetail(payload.runId, payload.timeframe, chartFullHistory);
+  };
+
   const filteredTrades = useMemo(() => {
     if (!runDetail) return [];
     if (tradeFilter === "all") return runDetail.trades;
@@ -327,11 +342,15 @@ export default function WorkbenchView() {
   const studioContext = {
     symbol,
     timeframe,
+    lookbackDays,
+    dryRun,
+    leverage,
     strategyName,
     spreadBps,
     commissionPerLot,
     riskPerTradePct,
     dailyLockoutPct,
+    brokerOverride: buildBrokerOverride(),
     activeRun: runDetail,
   };
 
@@ -358,9 +377,9 @@ export default function WorkbenchView() {
           >
             {(
               [
+                { id: "agent", label: "Strategy Agent" },
                 { id: "overview", label: "Overview" },
                 { id: "charts", label: "Charts" },
-                { id: "agent", label: "Strategy Agent" },
                 { id: "propfirm", label: "Prop Firm" },
                 { id: "journal", label: "Journal" },
               ] as const
@@ -409,7 +428,22 @@ export default function WorkbenchView() {
         </div>
       </header>
 
-      {/* Expanded 12-Col Bento Layout giving 9.5/12 (xl:col-span-9 or 10) width to Charts + Fintech Workspace */}
+      {/* Highlighted Top Hero: Conversational Animated-Border AI Strategy Architect */}
+      <div className="relative z-10 mx-auto max-w-[1720px] px-4 pt-5 pb-2 sm:px-6">
+        <GroqStrategyStudio
+          groqConfigured={Boolean(health?.groq_configured)}
+          defaultModel={health?.groq_default_model || "openai/gpt-oss-120b"}
+          models={aiModels}
+          onModelsUpdated={setAiModels}
+          context={studioContext}
+          onRegistered={handleStrategyRegistered}
+          onAgentBacktestComplete={handleAgentBacktestComplete}
+          expanded={aiBuilderExpanded}
+          onToggleExpanded={() => setAiBuilderExpanded((v) => !v)}
+        />
+      </div>
+
+      {/* Expanded 12-Col Bento Layout giving 9/12 width to Charts + Fintech Workspace */}
       <div className="relative z-10 mx-auto grid max-w-[1720px] grid-cols-1 gap-5 px-4 py-5 sm:px-6 lg:grid-cols-12">
         {/* Left Fintech Execution & Risk Control Rail */}
         <aside className="min-w-0 space-y-4 lg:col-span-3">
@@ -1019,18 +1053,6 @@ export default function WorkbenchView() {
               />
             </>
           )}
-
-          {/* Seamlessly Integrated Iridescent Groq AI Strategy Agent */}
-          <GroqStrategyStudio
-            groqConfigured={Boolean(health?.groq_configured)}
-            defaultModel={health?.groq_default_model || "openai/gpt-oss-120b"}
-            models={aiModels}
-            onModelsUpdated={setAiModels}
-            context={studioContext}
-            onRegistered={handleStrategyRegistered}
-            expanded={aiBuilderExpanded}
-            onToggleExpanded={() => setAiBuilderExpanded((v) => !v)}
-          />
 
           {/* Prop Firm Challenge Simulator & Pass-Probability Predictor */}
           <PropFirmChallengeCard

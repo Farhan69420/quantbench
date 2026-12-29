@@ -562,10 +562,10 @@ export default function LandingPage() {
               return (
                 <motion.div
                   key={item.title}
-                  initial={reducedMotion ? false : { opacity: 0, y: 16 }}
+                  initial={reducedMotion ? false : { opacity: 0, y: 12 }}
                   whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true, amount: 0.3 }}
-                  transition={{ duration: 0.45, delay: idx * 0.08 }}
+                  viewport={{ once: true, amount: 0.05 }}
+                  transition={{ duration: 0.4, delay: idx * 0.06 }}
                   className="relative rounded-2xl border border-white/8 bg-[#111116]/95 p-5"
                 >
                   <div className="mb-4 flex items-center justify-between">

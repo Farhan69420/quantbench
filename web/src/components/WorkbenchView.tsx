@@ -263,9 +263,9 @@ export default function WorkbenchView() {
         </div>
       </header>
 
-      <div className="mx-auto grid max-w-[1600px] gap-5 px-4 py-5 sm:px-6 lg:grid-cols-12">
+      <div className="mx-auto grid max-w-[1600px] grid-cols-1 gap-5 px-4 py-5 sm:px-6 lg:grid-cols-12">
         {/* Left Control Rail */}
-        <aside className="space-y-4 lg:col-span-3">
+        <aside className="min-w-0 space-y-4 lg:col-span-3">
           {/* Strategy & Market Controls */}
           <div className="rounded-2xl border border-white/8 bg-[#111116] p-4">
             <div className="mb-3 flex items-center justify-between">
@@ -594,7 +594,7 @@ export default function WorkbenchView() {
         </aside>
 
         {/* Main Workspace */}
-        <main className="space-y-4 lg:col-span-9">
+        <main className="min-w-0 space-y-4 lg:col-span-9">
           {errorMsg && (
             <div className="flex items-start gap-3 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
@@ -637,7 +637,7 @@ export default function WorkbenchView() {
               {/* Run Header Metadata Strip */}
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/8 bg-[#111116] px-4 py-3 font-mono text-xs">
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <span className="font-semibold text-white">{runDetail.run_id}</span>
+                  <span className="break-all font-semibold text-white">{runDetail.run_id}</span>
                   <span
                     className={`rounded-md px-2 py-0.5 text-[10px] uppercase ${
                       runDetail.metadata.run_type === "walk_forward"

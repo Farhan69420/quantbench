@@ -24,6 +24,7 @@ web/node_modules/
 web/.next/
 web/out/
 web/npm-debug.log*
+web/*.tsbuildinfo
 web/.tsbuildinfo
 
 # OS / IDE

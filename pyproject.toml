@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=69.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "quant-workbench"
+version = "0.1.0"
+description = "Local-first CFD quant testing workbench with FastAPI, DuckDB, Polars, Parquet, MCP, and Ollama strategy builder"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0,<1.0.0",
+    "uvicorn[standard]>=0.32.0,<1.0.0",
+    "pydantic>=2.9.0,<3.0.0",
+    "pydantic-settings>=2.6.0,<3.0.0",
+    "polars>=1.14.0,<2.0.0",
+    "pyarrow>=18.0.0,<20.0.0",
+    "duckdb>=1.1.3,<2.0.0",
+    "httpx>=0.27.2,<1.0.0",
+    "python-dotenv>=1.0.1,<2.0.0",
+    "tzdata>=2024.2",
+    "mcp>=1.2.0,<2.0.0",
+    "typer>=0.13.0,<1.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.3,<9.0.0",
+    "pytest-asyncio>=0.24.0,<1.0.0",
+]
+
+[project.scripts]
+qw = "backend.cli.main:app"
+qw-mcp = "backend.mcp.server:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["backend*"]
+
+[tool.pytest.ini_options]
+testpaths = ["backend/tests"]
+pythonpath = ["."]
+addopts = "-q"

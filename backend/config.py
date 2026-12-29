@@ -1,0 +1,123 @@
+"""Configuration loading and path resolution for the quant workbench."""
+
+from __future__ import annotations
+
+import json
+import os
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+from dotenv import load_dotenv
+from pydantic import BaseModel, Field
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+CONFIG_DIR = PROJECT_ROOT / "config"
+DATA_PARQUET_DIR = PROJECT_ROOT / "data" / "parquet"
+RUNS_DIR = PROJECT_ROOT / "runs"
+
+# Load local .env if present; never log or print secret values.
+load_dotenv(PROJECT_ROOT / ".env", override=False)
+
+
+class ContinuousRollRule(BaseModel):
+    cycle_months: list[str]
+    roll_trigger: str
+    price_adjustment: str
+    description: str
+
+
+class SymbolSourceConfig(BaseModel):
+    display_name: str
+    asset_class: str
+    massive_ticker: str
+    massive_fallback_futures: str | None = None
+    massive_endpoint: str
+    volume_semantics: str
+    continuous_roll_rule: ContinuousRollRule | None = None
+    notes: str = ""
+
+
+class SymbolsFileConfig(BaseModel):
+    lookback_days: int = 730
+    base_timeframe: str = "1m"
+    derived_timeframes: list[str] = Field(default_factory=lambda: ["5m", "15m", "1h"])
+    symbols: dict[str, SymbolSourceConfig]
+
+
+class BrokerSymbolConfig(BaseModel):
+    contract_size: float
+    tick_size: float
+    lot_step: float
+    min_lot: float
+    quote_currency: str = "USD"
+    spread_bps: float = 1.5
+    slippage_bps: float = 0.25
+    commission_per_lot_usd: float = 0.0
+    commission_bps: float = 0.0
+    swap_enabled: bool = False
+    swap_long_usd_per_lot: float = 0.0
+    swap_short_usd_per_lot: float = 0.0
+    rollover_hour_utc: int = 22
+    session_timezone: str = "America/New_York"
+    session_open: str = "09:30"
+    session_close: str = "16:00"
+    orb_session_open: str = "09:30"
+    is_24_7: bool = False
+    synthetic_base_price: float = 100.0
+    synthetic_annual_vol: float = 0.15
+
+
+class BrokerFileConfig(BaseModel):
+    account_currency: str = "USD"
+    initial_balance_usd: float = 100000.0
+    default_risk_per_trade_pct: float = 1.0
+    max_risk_per_trade_pct: float = 2.0
+    default_daily_drawdown_lockout_pct: float = 4.0
+    conversion_rates_default: dict[str, float] = Field(
+        default_factory=lambda: {"USDJPY": 150.0, "USDCHF": 0.88}
+    )
+    symbols: dict[str, BrokerSymbolConfig]
+
+
+class RuntimeSettings(BaseModel):
+    massive_api_key: str = ""
+    massive_base_url: str = "https://api.massive.com"
+    ollama_host: str = "http://localhost:11434"
+    ollama_model: str = "qwen2.5-coder:7b"
+    api_host: str = "127.0.0.1"
+    api_port: int = 8000
+
+    @property
+    def has_massive_key(self) -> bool:
+        return bool(self.massive_api_key.strip())
+
+
+def get_settings() -> RuntimeSettings:
+    return RuntimeSettings(
+        massive_api_key=os.environ.get("MASSIVE_API_KEY", "").strip(),
+        massive_base_url=os.environ.get("MASSIVE_BASE_URL", "https://api.massive.com").rstrip("/"),
+        ollama_host=os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/"),
+        ollama_model=os.environ.get("OLLAMA_MODEL", "qwen2.5-coder:7b").strip() or "qwen2.5-coder:7b",
+        api_host=os.environ.get("QUANT_API_HOST", "127.0.0.1"),
+        api_port=int(os.environ.get("QUANT_API_PORT", "8000")),
+    )
+
+
+@lru_cache(maxsize=1)
+def load_symbols_config(config_path: Path | None = None) -> SymbolsFileConfig:
+    path = config_path or (CONFIG_DIR / "symbols.json")
+    raw: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    return SymbolsFileConfig.model_validate(raw)
+
+
+@lru_cache(maxsize=1)
+def load_broker_config(config_path: Path | None = None) -> BrokerFileConfig:
+    path = config_path or (CONFIG_DIR / "broker.json")
+    raw: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    return BrokerFileConfig.model_validate(raw)
+
+
+def symbol_storage_name(symbol: str) -> str:
+    """Return a filesystem-safe directory name while preserving readability."""
+    return symbol.strip()

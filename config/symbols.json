@@ -1,0 +1,67 @@
+{
+  "lookback_days": 730,
+  "base_timeframe": "1m",
+  "derived_timeframes": ["5m", "15m", "1h"],
+  "symbols": {
+    "XAUUSD": {
+      "display_name": "Gold / USD (Spot CFD)",
+      "asset_class": "forex",
+      "massive_ticker": "C:XAUUSD",
+      "massive_endpoint": "/v2/aggs/ticker/{ticker}/range/1/minute/{from_date}/{to_date}",
+      "volume_semantics": "quote_count",
+      "continuous_roll_rule": null,
+      "notes": "Forex spot metals feed; verify sparse weekend/holiday periods and never fabricate gap bars."
+    },
+    "GBPJPY": {
+      "display_name": "GBP / JPY (FX CFD)",
+      "asset_class": "forex",
+      "massive_ticker": "C:GBPJPY",
+      "massive_endpoint": "/v2/aggs/ticker/{ticker}/range/1/minute/{from_date}/{to_date}",
+      "volume_semantics": "quote_count",
+      "continuous_roll_rule": null,
+      "notes": "Forex quote volume is tick/quote count rather than traded notional volume."
+    },
+    "USDCHF": {
+      "display_name": "USD / CHF (FX CFD)",
+      "asset_class": "forex",
+      "massive_ticker": "C:USDCHF",
+      "massive_endpoint": "/v2/aggs/ticker/{ticker}/range/1/minute/{from_date}/{to_date}",
+      "volume_semantics": "quote_count",
+      "continuous_roll_rule": null,
+      "notes": "Forex quote volume is tick/quote count rather than traded notional volume."
+    },
+    "BTCUSD": {
+      "display_name": "Bitcoin / USD (Crypto CFD)",
+      "asset_class": "crypto",
+      "massive_ticker": "X:BTCUSD",
+      "massive_endpoint": "/v2/aggs/ticker/{ticker}/range/1/minute/{from_date}/{to_date}",
+      "volume_semantics": "traded_volume",
+      "continuous_roll_rule": null,
+      "notes": "24/7 crypto session with no weekend market close."
+    },
+    "NQ": {
+      "display_name": "Nasdaq-100 E-mini (Index CFD / Futures)",
+      "asset_class": "futures",
+      "massive_ticker": "NQ",
+      "massive_endpoint": "/futures/vX/aggs/{ticker}?resolution=1min",
+      "volume_semantics": "traded_volume",
+      "continuous_roll_rule": {
+        "cycle_months": ["H", "M", "U", "Z"],
+        "roll_trigger": "5_business_days_before_third_friday",
+        "price_adjustment": "unadjusted_stitch_with_roll_log",
+        "description": "Quarterly CME IMM contracts (Mar/Jun/Sep/Dec); rolls to next front contract 5 business days prior to 3rd Friday expiry."
+      },
+      "notes": "CME E-mini Nasdaq-100 futures continuous series; requires Futures entitlement on Massive."
+    },
+    "S&P": {
+      "display_name": "S&P 500 (Index CFD)",
+      "asset_class": "index",
+      "massive_ticker": "I:SPX",
+      "massive_fallback_futures": "ES",
+      "massive_endpoint": "/v2/aggs/ticker/{ticker}/range/1/minute/{from_date}/{to_date}",
+      "volume_semantics": "index_no_volume",
+      "continuous_roll_rule": null,
+      "notes": "Index feed I:SPX carries zero/null volume by exchange convention; ES futures requires Futures plan."
+    }
+  }
+}

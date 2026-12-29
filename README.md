@@ -16,12 +16,22 @@ python -m venv .venv
 .\.venv\Scripts\pip.exe install -e ".[dev]"
 ```
 
-## Phase 1 & 2 Commands
+## Run Commands (Backend, CLI, MCP)
 ```bash
-# Run coverage probe (uses synthetic dry-run unless MASSIVE_API_KEY is set)
-.\.venv\Scripts\python.exe -m backend.data.probe_coverage
+# Start FastAPI backend
+.\.venv\Scripts\python.exe -m uvicorn backend.api.main:app --host 127.0.0.1 --port 8000 --reload
 
-# Run all offline tests (data layer, SimBroker, strategies, walk-forward)
+# Run CLI commands
+.\.venv\Scripts\python.exe -m backend.cli.main ingest-data --symbol XAUUSD --lookback-days 30 --dry-run
+.\.venv\Scripts\python.exe -m backend.cli.main run-backtest --symbol XAUUSD --timeframe 15m --strategy ema_crossover
+.\.venv\Scripts\python.exe -m backend.cli.main run-walk-forward --symbol XAUUSD --timeframe 1h --strategy ema_crossover
+.\.venv\Scripts\python.exe -m backend.cli.main list-runs
+
+# Start MCP stdio server (official MCP Python SDK)
+.\.venv\Scripts\python.exe -m backend.mcp.server
+
+# Run coverage probe & full offline test suite
+.\.venv\Scripts\python.exe -m backend.data.probe_coverage
 .\.venv\Scripts\pytest.exe backend/tests/ -v
 ```
 

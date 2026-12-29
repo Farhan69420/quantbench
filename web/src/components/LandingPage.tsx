@@ -30,7 +30,13 @@ import {
 import { fetchHealth } from "@/lib/api";
 import type { HealthResponse } from "@/lib/types";
 import LiquidBackdrop from "./LiquidBackdrop";
-import SquircleIconTile from "./SquircleIconTile";
+import {
+  AnimatedAward,
+  AnimatedBot,
+  AnimatedCpu,
+  AnimatedGitBranch,
+  AnimatedGlobe,
+} from "@/components/animate-ui/icons";
 
 const SAMPLE_CANDLES = [
   { o: 58, h: 66, l: 54, c: 63, up: true },
@@ -475,16 +481,18 @@ export default function LandingPage() {
           </div>
 
           <div className="grid gap-4 md:grid-cols-6">
-            {/* Card 1: 6-CFD Universe — Light Pearl Bento Card */}
-            <div className="bento-pearl liquid-glass-hover rounded-[28px] p-6 text-zinc-900 md:col-span-3">
+            {/* Card 1: 6-CFD Universe — Dark Indigo-Glass Card */}
+            <div className="bento-pearl liquid-glass-hover rounded-[28px] p-6 md:col-span-3">
               <div className="mb-4 flex items-center justify-between">
-                <SquircleIconTile variant="layers" size="lg" />
-                <span className="rounded-full border border-zinc-900/10 bg-white/80 px-3 py-1 font-mono text-[10px] font-semibold text-zinc-700">
+                <div className="flex h-10 w-10 items-center justify-center rounded-2xl border border-indigo-300/30 bg-indigo-400/15 text-indigo-200">
+                  <AnimatedGlobe size={20} />
+                </div>
+                <span className="rounded-full border border-white/12 bg-white/[0.06] px-3 py-1 font-mono text-[10px] text-zinc-300">
                   5m–1D • 2Y Live
                 </span>
               </div>
-              <h3 className="text-lg font-bold text-zinc-950">6-Symbol Live CFD Universe</h3>
-              <p className="mt-1.5 text-sm leading-relaxed text-zinc-600">
+              <h3 className="text-lg font-semibold text-white">6-Symbol Live CFD Universe</h3>
+              <p className="mt-1.5 text-sm leading-relaxed text-zinc-300/80">
                 2-year Massive historical coverage across Gold, FX crosses, Nasdaq/S&amp;P proxies,
                 and 24/7 Bitcoin—with per-symbol leverage, tick sizes, and DST-aware sessions.
               </p>
@@ -492,90 +500,91 @@ export default function LandingPage() {
                 {UNIVERSE_TICKERS.map((t) => (
                   <div
                     key={t.sym}
-                    className="rounded-2xl border border-zinc-900/8 bg-white/85 px-3 py-2.5 font-mono shadow-sm transition hover:border-violet-400/50"
+                    className="rounded-2xl border border-white/10 bg-black/35 px-3 py-2.5 font-mono transition hover:border-violet-300/40"
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className="text-xs font-bold text-zinc-950">{t.sym}</span>
+                      <span className="text-xs font-semibold text-white">{t.sym}</span>
                       <span className={`rounded-md px-1.5 py-0.5 text-[9px] font-bold ${t.tint}`}>
                         {t.tag}
                       </span>
                     </div>
-                    <div className="mt-1 text-[10px] text-zinc-500">{t.spread}</div>
+                    <div className="mt-1 text-[10px] text-zinc-400">{t.spread}</div>
                   </div>
                 ))}
               </div>
             </div>
 
-            {/* Card 2: Prop Firm Challenge Predictor — Light Lavender Bento Card */}
-            <div className="bento-lavender liquid-glass-hover rounded-[28px] p-6 text-violet-950 md:col-span-3">
+            {/* Card 2: Prop Firm Challenge Predictor — Dark Amethyst-Glass Card */}
+            <div className="bento-lavender liquid-glass-hover rounded-[28px] p-6 md:col-span-3">
               <div className="mb-4 flex items-center justify-between">
-                <SquircleIconTile variant="gauge" size="lg" />
-                <span className="rounded-full border border-violet-900/10 bg-white/80 px-3 py-1 font-mono text-[10px] font-semibold text-violet-900">
+                <div className="flex h-10 w-10 items-center justify-center rounded-2xl border border-violet-300/35 bg-violet-400/20 text-violet-200">
+                  <AnimatedAward size={20} />
+                </div>
+                <span className="rounded-full border border-violet-300/30 bg-violet-400/15 px-3 py-1 font-mono text-[10px] text-violet-200">
                   2,000-Path Monte Carlo
                 </span>
               </div>
-              <h3 className="text-lg font-bold text-violet-950">Prop Firm Pass-Odds Predictor</h3>
-              <p className="mt-1.5 text-sm leading-relaxed text-violet-950/75">
+              <h3 className="text-lg font-semibold text-white">Prop Firm Pass-Odds Predictor</h3>
+              <p className="mt-1.5 text-sm leading-relaxed text-zinc-300/80">
                 Configure FTMO 2-Step, 1-Step Trailing, or custom daily &amp; overall drawdown rules
                 and run 2,000 bootstrapped paths over your backtest trades to predict pass odds and
                 optimal risk-per-trade sizing.
               </p>
               <div className="mt-5 grid grid-cols-3 gap-2 font-mono text-xs">
-                <div className="rounded-2xl border border-violet-900/10 bg-white/75 p-3">
-                  <div className="text-[10px] text-violet-900/60 uppercase">Static / Trail</div>
-                  <div className="mt-1 font-bold text-violet-950">Both Modes</div>
+                <div className="rounded-2xl border border-white/10 bg-black/35 p-3">
+                  <div className="text-[10px] text-zinc-400 uppercase">Static / Trail</div>
+                  <div className="mt-1 font-semibold text-violet-200">Both Modes</div>
                 </div>
-                <div className="rounded-2xl border border-violet-900/10 bg-white/75 p-3">
-                  <div className="text-[10px] text-violet-900/60 uppercase">Sensitivity</div>
-                  <div className="mt-1 font-bold text-emerald-700">0.5%–2.0%</div>
+                <div className="rounded-2xl border border-white/10 bg-black/35 p-3">
+                  <div className="text-[10px] text-zinc-400 uppercase">Sensitivity</div>
+                  <div className="mt-1 font-semibold text-emerald-300">0.5%–2.0%</div>
                 </div>
-                <div className="rounded-2xl border border-violet-900/10 bg-white/75 p-3">
-                  <div className="text-[10px] text-violet-900/60 uppercase">Breach Split</div>
-                  <div className="mt-1 font-bold text-rose-700">Daily vs Total</div>
+                <div className="rounded-2xl border border-white/10 bg-black/35 p-3">
+                  <div className="text-[10px] text-zinc-400 uppercase">Breach Split</div>
+                  <div className="mt-1 font-semibold text-rose-300">Daily vs Total</div>
                 </div>
               </div>
             </div>
 
-            {/* Card 3: Leveraged CFD SimBroker — Light Mint Bento Card */}
+            {/* Card 3: Leveraged CFD SimBroker — Dark Emerald-Glass Card */}
             <div
               id="execution"
-              className="bento-mint liquid-glass-hover rounded-[28px] p-6 text-emerald-950 md:col-span-2"
+              className="bento-mint liquid-glass-hover rounded-[28px] p-6 md:col-span-2"
             >
-              <div className="mb-4">
-                <SquircleIconTile variant="bolt" size="lg" />
+              <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-2xl border border-emerald-300/35 bg-emerald-400/20 text-emerald-200">
+                <AnimatedCpu size={20} />
               </div>
-              <h3 className="text-lg font-bold text-emerald-950">Leveraged CFD SimBroker</h3>
-              <p className="mt-1.5 text-sm leading-relaxed text-emerald-950/75">
-                Configurable <span className="font-mono font-semibold text-emerald-900">1:10–1:500</span>{" "}
-                margin enforcement, spread-only{" "}
-                <span className="font-mono font-semibold text-emerald-800">$0.00</span> or
-                low-commission fills, exit-time JPY/CHF conversion, max daily trades, and overall
+              <h3 className="text-lg font-semibold text-white">Leveraged CFD SimBroker</h3>
+              <p className="mt-1.5 text-sm leading-relaxed text-zinc-300/80">
+                Configurable <span className="font-mono text-emerald-200">1:10–1:500</span> margin
+                enforcement, spread-only <span className="font-mono text-emerald-300">$0.00</span>{" "}
+                or low-commission fills, exit-time JPY/CHF conversion, max daily trades, and overall
                 drawdown circuit breakers.
               </p>
             </div>
 
-            {/* Card 4: Groq AI Strategy Agent — Light Sky Bento Card */}
-            <div className="bento-sky liquid-glass-hover rounded-[28px] p-6 text-indigo-950 md:col-span-2">
-              <div className="mb-4">
-                <SquircleIconTile variant="spark" size="lg" />
+            {/* Card 4: Groq AI Strategy Agent — Dark Sapphire-Glass Card */}
+            <div className="bento-sky liquid-glass-hover rounded-[28px] p-6 md:col-span-2">
+              <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-2xl border border-sky-300/35 bg-sky-400/20 text-sky-200">
+                <AnimatedBot size={20} />
               </div>
-              <h3 className="text-lg font-bold text-indigo-950">Groq 3-Model AI Agent</h3>
-              <p className="mt-1.5 text-sm leading-relaxed text-indigo-950/75">
+              <h3 className="text-lg font-semibold text-white">Groq 3-Model AI Agent</h3>
+              <p className="mt-1.5 text-sm leading-relaxed text-zinc-300/80">
                 Conversational strategy builder across{" "}
-                <code className="font-semibold text-indigo-950">gpt-oss-120b</code>,{" "}
-                <code className="font-semibold text-indigo-950">qwen3.8-27b</code>, and{" "}
-                <code className="font-semibold text-indigo-950">gpt-oss-20b</code> with 429
-                failover, AST checks, auto-repair, and one-click backtesting.
+                <code className="text-sky-200">gpt-oss-120b</code>,{" "}
+                <code className="text-sky-200">qwen3.8-27b</code>, and{" "}
+                <code className="text-sky-200">gpt-oss-20b</code> with 429 failover, AST checks,
+                auto-repair, and one-click backtesting.
               </p>
             </div>
 
-            {/* Card 5: Purged Walk-Forward Engine — Light Peach Bento Card */}
-            <div className="bento-peach liquid-glass-hover rounded-[28px] p-6 text-rose-950 md:col-span-2">
-              <div className="mb-4">
-                <SquircleIconTile variant="shield" size="lg" />
+            {/* Card 5: Purged Walk-Forward Engine — Dark Crimson-Glass Card */}
+            <div className="bento-peach liquid-glass-hover rounded-[28px] p-6 md:col-span-2">
+              <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-2xl border border-rose-300/35 bg-rose-400/20 text-rose-200">
+                <AnimatedGitBranch size={20} />
               </div>
-              <h3 className="text-lg font-bold text-rose-950">Purged Walk-Forward Engine</h3>
-              <p className="mt-1.5 text-sm leading-relaxed text-rose-950/75">
+              <h3 className="text-lg font-semibold text-white">Purged Walk-Forward Engine</h3>
+              <p className="mt-1.5 text-sm leading-relaxed text-zinc-300/80">
                 Rolling 12m train / 3m test / 3m step across 2 years (4 OOS folds), purging
                 overlapping train trades with 1-day embargo and SHA-256 dataset reproducibility.
               </p>

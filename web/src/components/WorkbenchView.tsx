@@ -1,22 +1,25 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   Activity,
   AlertCircle,
   ArrowUpRight,
   GitBranch,
-  History,
   Loader2,
   Play,
-  RefreshCw,
-  Shield,
-  Sliders,
   Sparkles,
-  TrendingUp,
 } from "lucide-react";
+import {
+  AnimatedActivity,
+  AnimatedAward,
+  AnimatedHistory,
+  AnimatedLayers,
+  AnimatedShield,
+  AnimatedSliders,
+  AnimatedTrendingUp,
+} from "@/components/animate-ui/icons";
 import {
   fetchAiModels,
   fetchConfig,
@@ -37,8 +40,8 @@ import type {
 import GroqStrategyStudio from "./GroqStrategyStudio";
 import LiquidBackdrop from "./LiquidBackdrop";
 import PropFirmChallengeCard from "./PropFirmChallengeCard";
-import SquircleIconTile from "./SquircleIconTile";
 import WorkbenchCharts from "./WorkbenchCharts";
+import WorkbenchSidebar, { type WorkbenchSection } from "./WorkbenchSidebar";
 
 const SYMBOLS = ["XAUUSD", "GBPJPY", "USDCHF", "NQ", "S&P", "BTCUSD"] as const;
 const TIMEFRAMES: Array<{ id: Timeframe; label: string }> = [
@@ -50,7 +53,7 @@ const TIMEFRAMES: Array<{ id: Timeframe; label: string }> = [
 ];
 const LEVERAGE_OPTIONS = [10, 20, 30, 50, 100, 200, 500] as const;
 
-type NavSection = "overview" | "charts" | "agent" | "propfirm" | "journal";
+type NavSection = WorkbenchSection;
 
 function formatCurrency(v: number): string {
   return new Intl.NumberFormat("en-US", {
@@ -108,11 +111,12 @@ export default function WorkbenchView() {
     setActiveNav(section);
     if (section === "agent") setAiBuilderExpanded(true);
     const idMap: Record<NavSection, string> = {
-      overview: "workbench-top",
+      overview: "workbench-kpis",
       charts: "workbench-charts",
       agent: "ai-strategy-builder",
       propfirm: "workbench-propfirm",
       journal: "workbench-journal",
+      execution: "workbench-execution",
     };
     const el = document.getElementById(idMap[section]);
     if (el) {
@@ -359,106 +363,50 @@ export default function WorkbenchView() {
     <div id="workbench-top" className="relative min-h-screen text-zinc-100">
       <LiquidBackdrop intensity="dashboard" />
 
-      {/* Floating Cosmic Liquid-Glass Header */}
-      <header className="sticky top-0 z-30 border-b border-white/8 bg-[#04030A]/65 backdrop-blur-2xl">
-        <div className="mx-auto flex max-w-[1720px] flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
-          <Link href="/" className="group flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-full border border-violet-300/30 bg-gradient-to-br from-violet-500/25 to-indigo-500/15 text-violet-200 shadow-[0_0_18px_rgba(139,92,246,0.35)]">
-              <TrendingUp className="h-4 w-4" />
-            </div>
-            <span className="text-base font-semibold tracking-tight text-white">
-              quant<span className="text-violet-300">bench</span>
-            </span>
-          </Link>
-
-          {/* Centered Floating Segmented Pill Nav */}
-          <nav
-            aria-label="Dashboard sections"
-            className="liquid-pill hidden items-center gap-1 rounded-full p-1 md:flex"
-          >
-            {(
-              [
-                { id: "agent", label: "Strategy Agent" },
-                { id: "overview", label: "Overview" },
-                { id: "charts", label: "Charts" },
-                { id: "propfirm", label: "Prop Firm" },
-                { id: "journal", label: "Journal" },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => jumpToSection(tab.id)}
-                className={`rounded-full px-4 py-1.5 text-xs font-medium transition-all ${
-                  activeNav === tab.id
-                    ? "bg-white text-zinc-950 shadow-[0_2px_16px_rgba(255,255,255,0.28)]"
-                    : "text-zinc-400 hover:text-white"
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </nav>
-
-          {/* Right Live Status Pill */}
-          <div className="flex items-center gap-2">
-            <div className="liquid-pill inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 font-mono text-[11px] text-zinc-200">
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  health?.groq_configured
-                    ? "bg-emerald-300 shadow-[0_0_8px_#6EE7B7]"
-                    : "bg-amber-300"
-                }`}
-              />
-              <span className="hidden sm:inline">
-                {health?.groq_configured ? "Groq API Ready" : "Engine Ready"}
-              </span>
-              <span className="sm:hidden">{health?.groq_configured ? "Groq" : "Ready"}</span>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => void refreshInitial()}
-              title="Refresh workbench state"
-              aria-label="Refresh workbench state"
-              className="liquid-pill flex h-8 w-8 items-center justify-center rounded-full text-zinc-400 transition hover:text-white"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
-      </header>
-
-      {/* Highlighted Top Hero: Conversational Animated-Border AI Strategy Architect */}
-      <div className="relative z-10 mx-auto max-w-[1720px] px-4 pt-5 pb-2 sm:px-6">
-        <GroqStrategyStudio
+      {/* Sidebar + Main Workspace Shell (No Top Navbar on Workbench) */}
+      <div className="relative z-10 mx-auto flex max-w-[1860px] flex-col gap-5 px-3 py-4 sm:px-5 lg:flex-row lg:items-start">
+        <WorkbenchSidebar
+          activeSection={activeNav}
+          onSelectSection={jumpToSection}
+          symbols={SYMBOLS}
+          activeSymbol={symbol}
+          onSelectSymbol={handleSymbolChange}
           groqConfigured={Boolean(health?.groq_configured)}
-          defaultModel={health?.groq_default_model || "openai/gpt-oss-120b"}
-          models={aiModels}
-          onModelsUpdated={setAiModels}
-          context={studioContext}
-          onRegistered={handleStrategyRegistered}
-          onAgentBacktestComplete={handleAgentBacktestComplete}
-          expanded={aiBuilderExpanded}
-          onToggleExpanded={() => setAiBuilderExpanded((v) => !v)}
+          onRefresh={() => void refreshInitial()}
+          runCount={runs.length}
         />
-      </div>
 
-      {/* Expanded 12-Col Bento Layout giving 9/12 width to Charts + Fintech Workspace */}
-      <div className="relative z-10 mx-auto grid max-w-[1720px] grid-cols-1 gap-5 px-4 py-5 sm:px-6 lg:grid-cols-12">
-        {/* Left Fintech Execution & Risk Control Rail */}
-        <aside className="min-w-0 space-y-4 lg:col-span-3">
-          {/* Market & Strategy Bento Card */}
-          <div className="liquid-glass rounded-[28px] p-5">
-            <div className="mb-4 flex items-center justify-between">
-              <div className="flex items-center gap-2.5 text-sm font-semibold text-white">
-                <SquircleIconTile variant="layers" size="sm" />
-                <span>Market &amp; Execution</span>
-              </div>
-              <span className="rounded-full border border-emerald-300/25 bg-emerald-400/10 px-2.5 py-0.5 font-mono text-[10px] text-emerald-200">
-                6 Live Feeds
-              </span>
-            </div>
+        <div className="min-w-0 flex-1 space-y-5">
+          {/* Highlighted Top Hero: Conversational Animated-Border AI Strategy Architect */}
+          <GroqStrategyStudio
+            groqConfigured={Boolean(health?.groq_configured)}
+            defaultModel={health?.groq_default_model || "openai/gpt-oss-120b"}
+            models={aiModels}
+            onModelsUpdated={setAiModels}
+            context={studioContext}
+            onRegistered={handleStrategyRegistered}
+            onAgentBacktestComplete={handleAgentBacktestComplete}
+            expanded={aiBuilderExpanded}
+            onToggleExpanded={() => setAiBuilderExpanded((v) => !v)}
+          />
+
+          {/* Expanded 12-Col Bento Layout giving 9/12 width to Charts + Fintech Workspace */}
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+            {/* Left Fintech Execution & Risk Control Rail */}
+            <aside id="workbench-execution" className="min-w-0 space-y-4 lg:col-span-3">
+              {/* Market & Strategy Bento Card */}
+              <div className="liquid-glass rounded-[28px] p-5">
+                <div className="mb-4 flex items-center justify-between">
+                  <div className="flex items-center gap-2.5 text-sm font-semibold text-white">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-violet-300/30 bg-violet-500/15 text-violet-200">
+                      <AnimatedSliders size={15} />
+                    </span>
+                    <span>Market &amp; Execution</span>
+                  </div>
+                  <span className="rounded-full border border-emerald-300/25 bg-emerald-400/10 px-2.5 py-0.5 font-mono text-[10px] text-emerald-200">
+                    6 Live Feeds
+                  </span>
+                </div>
 
             <div className="space-y-4">
               {/* Symbol Pills */}
@@ -573,7 +521,9 @@ export default function WorkbenchView() {
           <div className="liquid-glass rounded-[28px] p-5">
             <div className="mb-3.5 flex items-center justify-between">
               <div className="flex items-center gap-2.5 text-sm font-semibold text-white">
-                <SquircleIconTile variant="shield" size="sm" />
+                <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-sky-300/30 bg-sky-500/15 text-sky-200">
+                  <AnimatedShield size={15} />
+                </span>
                 <span>Leverage &amp; Risk</span>
               </div>
               <span className="rounded-full bg-violet-400/20 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-violet-200">
@@ -826,7 +776,9 @@ export default function WorkbenchView() {
           <div className="liquid-glass rounded-[28px] p-5">
             <div className="mb-3.5 flex items-center justify-between">
               <div className="flex items-center gap-2.5 text-sm font-semibold text-white">
-                <SquircleIconTile variant="window" size="sm" />
+                <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-emerald-300/30 bg-emerald-500/15 text-emerald-200">
+                  <AnimatedHistory size={15} />
+                </span>
                 <span>Saved Runs</span>
               </div>
               <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 font-mono text-[10px] text-zinc-400">
@@ -934,8 +886,8 @@ export default function WorkbenchView() {
             </div>
           ) : (
             <>
-              {/* Hero Bento KPI Strip */}
-              <div className="liquid-glass rounded-[28px] p-5">
+              {/* Hero Bento KPI Strip (Dark Translucent Colorful Liquid-Glass Cards) */}
+              <div id="workbench-kpis" className="liquid-glass rounded-[28px] p-5">
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-white/8 pb-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="break-all font-mono text-xs font-semibold text-white">
@@ -972,83 +924,89 @@ export default function WorkbenchView() {
                 </div>
 
                 <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-5">
-                  <div className="bento-lavender liquid-glass-hover rounded-[22px] p-4 text-zinc-950">
+                  <div className="bento-lavender liquid-glass-hover rounded-[22px] p-4">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-violet-950/70">Final Equity</span>
-                      <SquircleIconTile variant="chart" size="sm" />
+                      <span className="text-xs font-medium text-violet-200/80">Final Equity</span>
+                      <span className="flex h-7 w-7 items-center justify-center rounded-xl border border-violet-300/30 bg-violet-400/15 text-violet-200">
+                        <AnimatedTrendingUp size={14} />
+                      </span>
                     </div>
-                    <div className="mt-2 text-2xl font-bold tracking-tight text-zinc-950 tabular-nums">
+                    <div className="mt-2 text-2xl font-semibold tracking-tight text-white tabular-nums">
                       {formatCurrency(runDetail.metrics.final_equity_usd)}
                     </div>
                     <div className="mt-2 flex items-center gap-1.5">
                       <span
                         className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums ${
                           runDetail.metrics.total_return_pct >= 0
-                            ? "bg-emerald-600 text-white"
-                            : "bg-rose-600 text-white"
+                            ? "bg-emerald-400/20 text-emerald-200 border border-emerald-300/30"
+                            : "bg-rose-500/20 text-rose-200 border border-rose-400/30"
                         }`}
                       >
                         <ArrowUpRight className="h-3 w-3" />
                         {runDetail.metrics.total_return_pct >= 0 ? "+" : ""}
                         {runDetail.metrics.total_return_pct.toFixed(2)}%
                       </span>
-                      <span className="font-mono text-[10px] text-violet-950/60">Net Return</span>
+                      <span className="font-mono text-[10px] text-zinc-400">Net Return</span>
                     </div>
                   </div>
 
-                  <div className="bento-pearl liquid-glass-hover rounded-[22px] p-4 text-zinc-950">
+                  <div className="bento-pearl liquid-glass-hover rounded-[22px] p-4">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-zinc-600">Sharpe Ratio</span>
-                      <SquircleIconTile variant="gauge" size="sm" />
+                      <span className="text-xs font-medium text-indigo-200/80">Sharpe Ratio</span>
+                      <span className="flex h-7 w-7 items-center justify-center rounded-xl border border-indigo-300/30 bg-indigo-400/15 text-indigo-200">
+                        <AnimatedActivity size={14} />
+                      </span>
                     </div>
-                    <div className="mt-2 text-2xl font-bold tracking-tight text-zinc-950 tabular-nums">
+                    <div className="mt-2 text-2xl font-semibold tracking-tight text-white tabular-nums">
                       {runDetail.metrics.sharpe_ratio.toFixed(2)}
                     </div>
-                    <p className="mt-2 text-[10px] leading-snug text-zinc-500">
+                    <p className="mt-2 text-[10px] leading-snug text-zinc-400">
                       {runDetail.metrics.sharpe_annualization_note}
                     </p>
                   </div>
 
-                  <div className="bento-mint liquid-glass-hover rounded-[22px] p-4 text-emerald-950">
+                  <div className="bento-mint liquid-glass-hover rounded-[22px] p-4">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-emerald-900/75">
-                        Profit Factor
+                      <span className="text-xs font-medium text-emerald-200/80">Profit Factor</span>
+                      <span className="flex h-7 w-7 items-center justify-center rounded-xl border border-emerald-300/30 bg-emerald-400/15 text-emerald-200">
+                        <AnimatedAward size={14} />
                       </span>
-                      <SquircleIconTile variant="bolt" size="sm" />
                     </div>
-                    <div className="mt-2 text-2xl font-bold tracking-tight text-emerald-950 tabular-nums">
+                    <div className="mt-2 text-2xl font-semibold tracking-tight text-white tabular-nums">
                       {runDetail.metrics.profit_factor.toFixed(2)}
                     </div>
-                    <div className="mt-2 inline-flex rounded-full bg-emerald-700/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-900 tabular-nums">
+                    <div className="mt-2 inline-flex rounded-full border border-emerald-300/25 bg-emerald-400/15 px-2.5 py-0.5 font-mono text-[10px] text-emerald-200 tabular-nums">
                       Win {runDetail.metrics.win_rate_pct.toFixed(1)}%
                     </div>
                   </div>
 
-                  <div className="bento-peach liquid-glass-hover rounded-[22px] p-4 text-rose-950">
+                  <div className="bento-peach liquid-glass-hover rounded-[22px] p-4">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-rose-900/75">Max Drawdown</span>
-                      <SquircleIconTile variant="shield" size="sm" />
+                      <span className="text-xs font-medium text-rose-200/80">Max Drawdown</span>
+                      <span className="flex h-7 w-7 items-center justify-center rounded-xl border border-rose-300/30 bg-rose-400/15 text-rose-200">
+                        <AnimatedShield size={14} />
+                      </span>
                     </div>
-                    <div className="mt-2 text-2xl font-bold tracking-tight text-rose-700 tabular-nums">
+                    <div className="mt-2 text-2xl font-semibold tracking-tight text-rose-300 tabular-nums">
                       -{runDetail.metrics.max_drawdown_pct.toFixed(2)}%
                     </div>
-                    <div className="mt-2 font-mono text-[10px] text-rose-900/70">
+                    <div className="mt-2 font-mono text-[10px] text-rose-200/65">
                       Daily Max -{(runDetail.metrics.max_daily_loss_pct_observed ?? 0).toFixed(2)}%
                       &bull; Lockouts {runDetail.metrics.daily_lockout_triggers}
                     </div>
                   </div>
 
-                  <div className="bento-sky liquid-glass-hover rounded-[22px] p-4 text-indigo-950">
+                  <div className="bento-sky liquid-glass-hover rounded-[22px] p-4">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-indigo-900/75">
-                        Executed Trades
+                      <span className="text-xs font-medium text-sky-200/80">Executed Trades</span>
+                      <span className="flex h-7 w-7 items-center justify-center rounded-xl border border-sky-300/30 bg-sky-400/15 text-sky-200">
+                        <AnimatedLayers size={14} />
                       </span>
-                      <SquircleIconTile variant="grid" size="sm" />
                     </div>
-                    <div className="mt-2 text-2xl font-bold tracking-tight text-indigo-950 tabular-nums">
+                    <div className="mt-2 text-2xl font-semibold tracking-tight text-white tabular-nums">
                       {runDetail.metrics.trade_count}
                     </div>
-                    <div className="mt-2 font-mono text-[10px] text-indigo-900/70 tabular-nums">
+                    <div className="mt-2 font-mono text-[10px] text-sky-200/65 tabular-nums">
                       Spd {formatCurrency(runDetail.metrics.total_spread_cost_usd)} &bull; Comm{" "}
                       {formatCurrency(runDetail.metrics.total_commission_usd)}
                     </div>
@@ -1240,6 +1198,8 @@ export default function WorkbenchView() {
             </div>
           )}
         </main>
+          </div>
+        </div>
       </div>
     </div>
   );

@@ -37,7 +37,7 @@ import type {
   RunMetrics,
   Timeframe,
 } from "@/lib/types";
-import SquircleIconTile from "./SquircleIconTile";
+import { AnimatedSparkles } from "@/components/animate-ui/icons";
 
 interface StudioMessage {
   id: string;
@@ -424,10 +424,13 @@ export default function GroqStrategyStudio({
       aria-label="QuantBench AI Strategy Agent"
       className="relative mx-auto w-full max-w-[1180px] pt-2 pb-1"
     >
-      {/* NeuroPilot-Style Centered Editorial Header + Squircle Badge Strip */}
+      {/* NeuroPilot-Style Centered Editorial Header + Animated Lucide Badge */}
       <div className="mb-5 text-center">
-        <div className="mb-3 flex justify-center">
-          <SquircleIconTile variant="spark" size="lg" />
+        <div className="mb-2.5 flex justify-center">
+          <span className="liquid-pill inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 font-mono text-[11px] text-violet-200">
+            <AnimatedSparkles size={14} className="text-violet-300" />
+            <span>QuantBench Strategy Agent</span>
+          </span>
         </div>
         <h1 className="bg-gradient-to-b from-white via-white to-violet-200/80 bg-clip-text text-3xl font-semibold tracking-tight text-transparent sm:text-4xl">
           Describe Your Edge. Backtest Automatically.

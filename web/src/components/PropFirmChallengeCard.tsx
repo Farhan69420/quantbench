@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { evaluatePropFirmApi } from "@/lib/api";
 import type { PropFirmConfig, PropFirmEvaluationResult } from "@/lib/types";
-import SquircleIconTile from "./SquircleIconTile";
+import { AnimatedAward } from "@/components/animate-ui/icons";
 
 interface PropFirmChallengeCardProps {
   runId: string | null;
@@ -206,7 +206,9 @@ export default function PropFirmChallengeCard({
       {/* Header & Presets */}
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-white/8 pb-4">
         <div className="flex items-center gap-3">
-          <SquircleIconTile variant="gauge" size="md" />
+          <div className="flex h-10 w-10 items-center justify-center rounded-2xl border border-violet-400/35 bg-gradient-to-br from-violet-500/25 to-fuchsia-500/15 text-violet-200 shadow-[0_0_24px_rgba(139,92,246,0.3)]">
+            <AnimatedAward size={20} />
+          </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-sm font-semibold text-white sm:text-base">
@@ -487,19 +489,19 @@ export default function PropFirmChallengeCard({
 
                 <div className="space-y-2.5 md:col-span-7">
                   <div className="grid grid-cols-2 gap-2.5 font-mono text-xs">
-                    <div className="bento-mint rounded-[18px] p-3 text-emerald-950">
-                      <div className="text-[10px] font-semibold text-emerald-900/70 uppercase">
+                    <div className="bento-mint rounded-[18px] p-3">
+                      <div className="text-[10px] font-medium text-emerald-200/75 uppercase">
                         Phase 1 Pass
                       </div>
-                      <div className="mt-1 text-lg font-bold text-emerald-950 tabular-nums">
+                      <div className="mt-1 text-lg font-bold text-emerald-300 tabular-nums">
                         {result.phase1_pass_prob_pct.toFixed(1)}%
                       </div>
                     </div>
-                    <div className="bento-lavender rounded-[18px] p-3 text-violet-950">
-                      <div className="text-[10px] font-semibold text-violet-900/70 uppercase">
+                    <div className="bento-lavender rounded-[18px] p-3">
+                      <div className="text-[10px] font-medium text-violet-200/75 uppercase">
                         {result.steps === 2 ? "Phase 2 Cond." : "Median Days"}
                       </div>
-                      <div className="mt-1 text-lg font-bold text-violet-950 tabular-nums">
+                      <div className="mt-1 text-lg font-bold text-violet-200 tabular-nums">
                         {result.steps === 2
                           ? `${result.phase2_pass_prob_pct.toFixed(1)}%`
                           : result.median_days_to_pass
@@ -507,19 +509,19 @@ export default function PropFirmChallengeCard({
                           : "—"}
                       </div>
                     </div>
-                    <div className="bento-peach rounded-[18px] p-3 text-rose-950">
-                      <div className="text-[10px] font-semibold text-rose-900/70 uppercase">
+                    <div className="bento-peach rounded-[18px] p-3">
+                      <div className="text-[10px] font-medium text-rose-200/75 uppercase">
                         Daily Breach
                       </div>
-                      <div className="mt-1 text-base font-bold text-rose-700 tabular-nums">
+                      <div className="mt-1 text-base font-bold text-rose-300 tabular-nums">
                         {result.daily_breach_prob_pct.toFixed(1)}%
                       </div>
                     </div>
-                    <div className="bento-pearl rounded-[18px] p-3 text-zinc-900">
-                      <div className="text-[10px] font-semibold text-zinc-500 uppercase">
+                    <div className="bento-sky rounded-[18px] p-3">
+                      <div className="text-[10px] font-medium text-sky-200/75 uppercase">
                         Overall Breach
                       </div>
-                      <div className="mt-1 text-base font-bold text-amber-700 tabular-nums">
+                      <div className="mt-1 text-base font-bold text-amber-200 tabular-nums">
                         {result.overall_breach_prob_pct.toFixed(1)}%
                       </div>
                     </div>

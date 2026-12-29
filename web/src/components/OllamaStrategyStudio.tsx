@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
   Code2,
   CornerDownLeft,
   Loader2,
@@ -18,7 +19,6 @@ import {
   Sparkles,
   Trash2,
   Wand2,
-  X,
 } from "lucide-react";
 import { chatStrategyApi, draftStrategyApi, registerStrategyApi } from "@/lib/api";
 import type { DraftStrategyResponse, RunDetail } from "@/lib/types";
@@ -53,8 +53,8 @@ interface OllamaStrategyStudioProps {
   installedModels: string[];
   context: StudioWorkbenchContext;
   onRegistered: (strategyName: string, runImmediately?: boolean) => Promise<void> | void;
-  onClose?: () => void;
-  variant?: "docked" | "drawer";
+  expanded: boolean;
+  onToggleExpanded: () => void;
 }
 
 function nowHHMM(): string {
@@ -68,11 +68,11 @@ export default function OllamaStrategyStudio({
   installedModels,
   context,
   onRegistered,
-  onClose,
-  variant = "docked",
+  expanded,
+  onToggleExpanded,
 }: OllamaStrategyStudioProps) {
   const reducedMotion = Boolean(useReducedMotion());
-  const scrollEndRef = useRef<HTMLDivElement | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
   const modelChoices = useMemo(() => {
     const set = new Set<string>();
@@ -83,7 +83,6 @@ export default function OllamaStrategyStudio({
     return Array.from(set);
   }, [installedModels, defaultModel]);
 
-  // Prefer an actually installed local model if default isn't installed yet
   const preferredInitialModel = useMemo(() => {
     if (installedModels.includes(defaultModel)) return defaultModel;
     if (installedModels.length > 0 && installedModels[0]) return installedModels[0];
@@ -103,7 +102,7 @@ export default function OllamaStrategyStudio({
       mode: "chat",
       timestamp: nowHHMM(),
       text:
-        "Synced with your active chart and SimBroker settings. Use Draft Strategy to generate an AST-verified Python strategy ready to backtest in one click, or Ask / Refine to brainstorm rules and diagnose drawdown.",
+        "Connected directly to your strategy builder and active chart. Use Draft Strategy to generate an AST-verified Python strategy and run it on your chart in one click, or switch to Ask / Refine to iterate on rules and drawdown.",
     },
   ]);
 
@@ -117,8 +116,11 @@ export default function OllamaStrategyStudio({
   }, [installedModels, defaultModel]);
 
   useEffect(() => {
-    scrollEndRef.current?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth" });
-  }, [messages, busy, reducedMotion]);
+    const el = scrollContainerRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [messages, busy]);
 
   const buildContextPayload = (): Record<string, unknown> => ({
     symbol: context.symbol,
@@ -165,16 +167,15 @@ export default function OllamaStrategyStudio({
           `spread ${context.spreadBps} bps, risk ${context.riskPerTradePct}% per trade.\n` +
           `User request: ${trimmed}`;
         const res = await draftStrategyApi(contextualPrompt, selectedModel);
-        const msgId = `a-${Date.now()}`;
         setMessages((prev) => [
           ...prev,
           {
-            id: msgId,
+            id: `a-${Date.now()}`,
             role: "assistant",
             mode: "draft",
             timestamp: nowHHMM(),
             text: res.ok
-              ? `Drafted and verified "${res.spec?.name ?? "strategy"}". Review the rules and Python code below before registering.`
+              ? `Drafted and verified "${res.spec?.name ?? "strategy"}". Inspect the rules and Python code below, then click Approve & Add or Add & Backtest.`
               : res.error || "Strategy draft failed validation.",
             draft: res,
             error: res.ok ? null : res.error,
@@ -254,104 +255,98 @@ export default function OllamaStrategyStudio({
 
   const quickPrompts = [
     {
-      label: `${context.symbol} Breakout`,
+      label: `${context.symbol} 20-Bar Breakout`,
       mode: "draft" as const,
       prompt: `Build a 20-bar Donchian breakout strategy for ${context.symbol} on ${context.timeframe} with protective stop at the opposite channel and 2.2R take-profit.`,
     },
     {
-      label: "RSI Pullback",
+      label: "RSI Trend Pullback",
       mode: "draft" as const,
       prompt: `Create an RSI(14) trend pullback strategy with EMA(50) bias filter and 1.5x ATR stop-loss for ${context.symbol}.`,
     },
     {
-      label: "Analyze Run",
+      label: "Volatility Squeeze ORB",
+      mode: "draft" as const,
+      prompt: `Draft a range-compression breakout strategy on ${context.symbol} (${context.timeframe}) with ATR stop-loss and 2.0R target.`,
+    },
+    {
+      label: "Diagnose Active Run",
       mode: "chat" as const,
       prompt: `Review my current ${context.symbol} (${context.timeframe}) ${context.strategyName} run metrics and suggest concrete improvements to Sharpe and drawdown.`,
     },
   ];
 
-  const isDrawer = variant === "drawer";
-
   return (
     <section
-      aria-label="Ollama Strategy Studio"
-      className={`flex min-w-0 flex-col overflow-hidden border border-white/10 bg-[#0E0E13]/95 shadow-2xl shadow-black/60 ${
-        isDrawer
-          ? "h-full w-full rounded-none border-y-0 border-r-0"
-          : "h-[680px] rounded-2xl xl:sticky xl:top-[68px] xl:h-[calc(100vh-88px)]"
-      }`}
+      id="ollama-strategy-builder"
+      aria-label="Ollama AI Strategy Builder"
+      className="relative min-w-0 overflow-hidden rounded-2xl border border-indigo-500/25 bg-[#0F0F15] shadow-[0_0_40px_rgba(99,102,241,0.08)]"
     >
-      {/* Ambient top accent hairline */}
-      <div className="h-[2px] w-full bg-gradient-to-r from-emerald-500/80 via-indigo-500/80 to-emerald-400/40" />
+      {/* Top Emerald/Indigo Gradient Accent */}
+      <div className="h-[2px] w-full bg-gradient-to-r from-emerald-500 via-indigo-500 to-emerald-400/50" />
 
-      {/* Studio Header */}
-      <div className="border-b border-white/8 bg-gradient-to-b from-indigo-500/[0.07] to-transparent px-4 py-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <div className="relative flex h-8 w-8 items-center justify-center rounded-xl border border-indigo-400/35 bg-indigo-500/15 text-indigo-300 shadow-[0_0_20px_rgba(99,102,241,0.22)]">
-              <Bot className="h-4 w-4" />
-              <span
-                className={`absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#0E0E13] ${
-                  ollamaConnected ? "bg-emerald-400" : "bg-amber-400"
-                }`}
-              />
-            </div>
-            <div>
-              <div className="flex items-center gap-1.5">
-                <h2 className="text-xs font-semibold tracking-tight text-white">
-                  Ollama Strategy Studio
-                </h2>
-                <span className="rounded bg-indigo-500/15 px-1.5 py-0.5 font-mono text-[9px] font-medium text-indigo-300 uppercase">
-                  Local AI
-                </span>
-              </div>
-              <p className="font-mono text-[10px] text-zinc-400">
-                {ollamaConnected ? "Connected • AST + Pytest Gated" : "Ollama Offline"}
-              </p>
-            </div>
+      {/* Integrated Top Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/8 bg-gradient-to-r from-indigo-500/[0.08] via-transparent to-emerald-500/[0.05] px-4 py-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-indigo-400/35 bg-indigo-500/15 text-indigo-300 shadow-[0_0_20px_rgba(99,102,241,0.2)]">
+            <Bot className="h-4.5 w-4.5" />
+            <span
+              className={`absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#0F0F15] ${
+                ollamaConnected ? "bg-emerald-400" : "bg-amber-400"
+              }`}
+            />
           </div>
-
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() =>
-                setMessages([
-                  {
-                    id: "welcome",
-                    role: "assistant",
-                    mode: "chat",
-                    timestamp: nowHHMM(),
-                    text:
-                      "Conversation cleared. Switch between Draft Strategy (build & verify Python code) and Ask / Refine (iterate on rules or inspect active run metrics).",
-                  },
-                ])
-              }
-              title="Clear conversation"
-              className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-white/5 hover:text-zinc-200"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
-            {onClose && (
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Hide AI Studio"
-                title="Hide AI Studio"
-                className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-white/5 hover:text-white"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            )}
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-sm font-semibold tracking-tight text-white">
+                Ollama AI Strategy Builder
+              </h2>
+              <span className="rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-300">
+                {context.symbol} &bull; {context.timeframe} &bull; {context.strategyName}
+              </span>
+            </div>
+            <p className="mt-0.5 font-mono text-[11px] text-zinc-400">
+              {ollamaConnected
+                ? "Local Ollama Connected • AST Allowlist + Isolated Pytest Verified"
+                : "Local Ollama Offline • Start ollama serve to draft strategies"}
+            </p>
           </div>
         </div>
 
-        {/* Model Selector & Live Workbench Context Sync */}
-        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+        {/* Right Controls: Mode Toggle + Model Selector + Clear + Collapse */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-xl border border-white/8 bg-[#09090B] p-0.5 font-mono text-[11px]">
+            <button
+              type="button"
+              onClick={() => setMode("draft")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-semibold transition ${
+                mode === "draft"
+                  ? "bg-emerald-500/20 text-emerald-300"
+                  : "text-zinc-500 hover:text-zinc-300"
+              }`}
+            >
+              <Wand2 className="h-3 w-3" />
+              <span>Draft Strategy</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode("chat")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-semibold transition ${
+                mode === "chat"
+                  ? "bg-indigo-500/20 text-indigo-300"
+                  : "text-zinc-500 hover:text-zinc-300"
+              }`}
+            >
+              <MessageSquare className="h-3 w-3" />
+              <span>Ask / Refine</span>
+            </button>
+          </div>
+
           <select
             aria-label="Select local Ollama model"
             value={selectedModel}
             onChange={(e) => setSelectedModel(e.target.value)}
-            className="min-w-0 flex-1 rounded-lg border border-white/10 bg-[#09090B] px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 outline-none focus:border-indigo-400/60"
+            className="rounded-lg border border-white/10 bg-[#09090B] px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 outline-none focus:border-indigo-400/60"
           >
             {modelChoices.map((m) => (
               <option key={m} value={m}>
@@ -360,341 +355,368 @@ export default function OllamaStrategyStudio({
             ))}
           </select>
 
-          <div className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/20 bg-emerald-500/[0.06] px-2 py-1 font-mono text-[10px] text-emerald-300">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-            <span>
-              {context.symbol} &bull; {context.timeframe}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Offline Banner */}
-      {!ollamaConnected && (
-        <div className="mx-3 mt-3 flex items-start gap-2 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
-          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
-          <span>
-            Start <code className="font-mono">ollama serve</code> locally to draft or chat. Charts
-            &amp; backtesting continue offline.
-          </span>
-        </div>
-      )}
-
-      {/* Message Stream */}
-      <div className="flex-1 space-y-3 overflow-y-auto px-3.5 py-3.5">
-        <AnimatePresence initial={false}>
-          {messages.map((msg) => {
-            const isUser = msg.role === "user";
-            const codeOpen = Boolean(expandedCodeIds[msg.id]);
-
-            return (
-              <motion.div
-                key={msg.id}
-                initial={reducedMotion ? false : { opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.22 }}
-                className={`flex flex-col ${isUser ? "items-end" : "items-start"}`}
-              >
-                <div
-                  className={`max-w-[95%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
-                    isUser
-                      ? "rounded-br-md border border-indigo-400/30 bg-gradient-to-br from-indigo-500/25 to-indigo-600/15 text-indigo-50"
-                      : msg.error
-                      ? "w-full rounded-bl-md border border-rose-500/30 bg-rose-500/10 text-rose-100"
-                      : "w-full rounded-bl-md border border-white/8 bg-[#14141B] text-zinc-200"
-                  }`}
-                >
-                  {/* Bubble meta */}
-                  <div className="mb-1 flex items-center justify-between gap-2 font-mono text-[10px] text-zinc-500">
-                    <span className="flex items-center gap-1">
-                      {isUser ? (
-                        <>
-                          <span className="text-indigo-300">You</span>
-                          <span className="rounded bg-white/5 px-1 text-[9px] uppercase">
-                            {msg.mode}
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <Sparkles className="h-2.5 w-2.5 text-emerald-400" />
-                          <span className="text-zinc-300">QuantBench AI</span>
-                        </>
-                      )}
-                    </span>
-                    <span>{msg.timestamp}</span>
-                  </div>
-
-                  {/* Text content */}
-                  <div className="whitespace-pre-wrap break-words">{msg.text}</div>
-
-                  {/* Chat -> Turn into Strategy quick bridge */}
-                  {!isUser && msg.mode === "chat" && msg.id !== "welcome" && !msg.error && (
-                    <div className="mt-2.5 border-t border-white/6 pt-2">
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => {
-                          setMode("draft");
-                          void sendMessage(
-                            `Convert the strategy concept we just discussed into an executable Python strategy:\n${msg.text.slice(0, 600)}`,
-                            "draft"
-                          );
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 font-mono text-[10px] font-medium text-emerald-300 transition hover:bg-emerald-500/20"
-                      >
-                        <Wand2 className="h-3 w-3" />
-                        <span>Draft This as Executable Strategy</span>
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Embedded Strategy Blueprint Card */}
-                  {msg.draft && (
-                    <div className="mt-3 space-y-2.5 border-t border-white/8 pt-3">
-                      {/* Security & Smoke Check Badges */}
-                      <div className="grid grid-cols-2 gap-1.5 font-mono text-[10px]">
-                        <div
-                          className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 ${
-                            msg.draft.ast_validation?.valid
-                              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-                              : "border-rose-500/30 bg-rose-500/10 text-rose-300"
-                          }`}
-                        >
-                          {msg.draft.ast_validation?.valid ? (
-                            <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-                          ) : (
-                            <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-                          )}
-                          <span>
-                            AST: {msg.draft.ast_validation?.valid ? "PASS" : "BLOCKED"}
-                          </span>
-                        </div>
-
-                        <div
-                          className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 ${
-                            msg.draft.smoke_test?.passed
-                              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-                              : "border-zinc-700 bg-white/[0.03] text-zinc-400"
-                          }`}
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                          <span>
-                            Pytest:{" "}
-                            {msg.draft.smoke_test
-                              ? msg.draft.smoke_test.passed
-                                ? "PASS"
-                                : "FAIL"
-                              : "SKIP"}
-                          </span>
-                        </div>
-                      </div>
-
-                      {msg.draft.ast_validation &&
-                        msg.draft.ast_validation.errors.length > 0 && (
-                          <ul className="list-disc space-y-0.5 pl-4 font-mono text-[10px] text-rose-300">
-                            {msg.draft.ast_validation.errors.map((err, i) => (
-                              <li key={i}>{err}</li>
-                            ))}
-                          </ul>
-                        )}
-
-                      {/* Spec Summary */}
-                      {msg.draft.spec && (
-                        <div className="rounded-xl border border-white/8 bg-[#0B0B0F] p-2.5">
-                          <div className="font-mono text-xs font-semibold text-white">
-                            {msg.draft.spec.name}
-                          </div>
-                          <p className="mt-0.5 text-[11px] text-zinc-400">
-                            {msg.draft.spec.description}
-                          </p>
-                          <div className="mt-2 space-y-1 text-[11px]">
-                            <div className="font-mono text-[9px] text-emerald-400 uppercase">
-                              Entries
-                            </div>
-                            <ul className="list-disc pl-4 text-zinc-300">
-                              {msg.draft.spec.entry_rules.map((r, idx) => (
-                                <li key={idx}>{r}</li>
-                              ))}
-                            </ul>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Collapsible Code Preview */}
-                      {msg.draft.python_code && (
-                        <div className="overflow-hidden rounded-xl border border-white/8 bg-[#09090B]">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setExpandedCodeIds((prev) => ({
-                                ...prev,
-                                [msg.id]: !prev[msg.id],
-                              }))
-                            }
-                            className="flex w-full items-center justify-between px-3 py-2 font-mono text-[10px] text-zinc-300 transition hover:bg-white/[0.03]"
-                          >
-                            <span className="flex items-center gap-1.5">
-                              <Code2 className="h-3.5 w-3.5 text-indigo-400" />
-                              <span>Inspect Generated Python Module</span>
-                            </span>
-                            {codeOpen ? (
-                              <ChevronDown className="h-3.5 w-3.5 text-zinc-500" />
-                            ) : (
-                              <ChevronRight className="h-3.5 w-3.5 text-zinc-500" />
-                            )}
-                          </button>
-                          {codeOpen && (
-                            <pre className="max-h-56 overflow-auto border-t border-white/8 p-3 font-mono text-[10px] leading-relaxed text-zinc-200">
-                              {msg.draft.python_code}
-                            </pre>
-                          )}
-                        </div>
-                      )}
-
-                      {/* Registration Actions */}
-                      {msg.registeredName ? (
-                        <div className="flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-2 font-mono text-[11px] text-emerald-300">
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          <span>Registered &ldquo;{msg.registeredName}&rdquo; in Strategy Selector</span>
-                        </div>
-                      ) : (
-                        msg.draft.ready_to_register && (
-                          <div className="space-y-1.5">
-                            <p className="text-[10px] leading-snug text-zinc-500">
-                              {msg.draft.sandbox_notice}
-                            </p>
-                            <div className="grid grid-cols-2 gap-1.5">
-                              <button
-                                type="button"
-                                disabled={registeringId === msg.id}
-                                onClick={() =>
-                                  void handleRegisterFromCard(msg.id, msg.draft!, false)
-                                }
-                                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/12 px-2.5 py-2 text-[11px] font-semibold text-emerald-200 transition hover:bg-emerald-500/20 disabled:opacity-50"
-                              >
-                                <CheckCircle2 className="h-3.5 w-3.5" />
-                                <span>Approve &amp; Add</span>
-                              </button>
-                              <button
-                                type="button"
-                                disabled={registeringId === msg.id}
-                                onClick={() =>
-                                  void handleRegisterFromCard(msg.id, msg.draft!, true)
-                                }
-                                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-500 px-2.5 py-2 text-[11px] font-semibold text-zinc-950 transition hover:bg-emerald-400 disabled:opacity-50"
-                              >
-                                {registeringId === msg.id ? (
-                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                ) : (
-                                  <Play className="h-3.5 w-3.5" />
-                                )}
-                                <span>Add &amp; Backtest</span>
-                              </button>
-                            </div>
-                          </div>
-                        )
-                      )}
-                    </div>
-                  )}
-                </div>
-              </motion.div>
-            );
-          })}
-        </AnimatePresence>
-
-        {busy && (
-          <div className="flex items-center gap-2 rounded-2xl border border-indigo-500/25 bg-indigo-500/10 px-3.5 py-2.5 font-mono text-[11px] text-indigo-200">
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-400" />
-            <span>
-              {mode === "draft"
-                ? `Drafting via ${selectedModel}, validating AST & running pytest…`
-                : `Thinking with ${selectedModel}…`}
-            </span>
-          </div>
-        )}
-
-        <div ref={scrollEndRef} />
-      </div>
-
-      {/* Quick Prompt Chips + Integrated Composer */}
-      <div className="border-t border-white/8 bg-[#0B0B10] p-3">
-        <div className="mb-2 flex flex-wrap gap-1.5">
-          {quickPrompts.map((qp) => (
-            <button
-              key={qp.label}
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                setMode(qp.mode);
-                void sendMessage(qp.prompt, qp.mode);
-              }}
-              className="rounded-full border border-white/8 bg-white/[0.03] px-2.5 py-1 font-mono text-[10px] text-zinc-400 transition hover:border-indigo-400/40 hover:bg-indigo-500/10 hover:text-zinc-100 disabled:opacity-50"
-            >
-              {qp.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Mode Toggle */}
-        <div className="mb-2 grid grid-cols-2 gap-1 rounded-xl border border-white/8 bg-[#09090B] p-1 font-mono text-[10px]">
           <button
             type="button"
-            onClick={() => setMode("draft")}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 font-semibold transition ${
-              mode === "draft"
-                ? "bg-emerald-500/20 text-emerald-300 shadow-inner shadow-emerald-500/20"
-                : "text-zinc-500 hover:text-zinc-300"
-            }`}
-          >
-            <Wand2 className="h-3 w-3" />
-            <span>Draft Strategy</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode("chat")}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 font-semibold transition ${
-              mode === "chat"
-                ? "bg-indigo-500/20 text-indigo-300 shadow-inner shadow-indigo-500/20"
-                : "text-zinc-500 hover:text-zinc-300"
-            }`}
-          >
-            <MessageSquare className="h-3 w-3" />
-            <span>Ask / Refine</span>
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="relative">
-          <textarea
-            rows={2}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                void sendMessage(input);
-              }
-            }}
-            placeholder={
-              mode === "draft"
-                ? `Describe a ${context.symbol} strategy to generate & verify…`
-                : `Ask about ${context.symbol} metrics, risk, or rules…`
+            onClick={() =>
+              setMessages([
+                {
+                  id: "welcome",
+                  role: "assistant",
+                  mode: "chat",
+                  timestamp: nowHHMM(),
+                  text:
+                    "Conversation cleared. Use Draft Strategy to build & verify a new Python strategy, or Ask / Refine to discuss indicators and active run metrics.",
+                },
+              ])
             }
-            className="w-full resize-none rounded-xl border border-white/10 bg-[#13131A] py-2.5 pr-11 pl-3 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none focus:border-indigo-400/60"
-          />
-          <button
-            type="submit"
-            disabled={busy || !input.trim()}
-            aria-label="Send message to Ollama Strategy Studio"
-            className="absolute right-2 bottom-2 flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-500 text-white transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:opacity-40"
+            title="Clear chat"
+            className="rounded-lg border border-white/8 p-1.5 text-zinc-500 transition hover:bg-white/5 hover:text-zinc-200"
           >
-            {busy ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleExpanded}
+            aria-label={expanded ? "Collapse AI Strategy Builder" : "Expand AI Strategy Builder"}
+            className="inline-flex items-center gap-1 rounded-lg border border-white/8 bg-white/[0.02] px-2 py-1.5 font-mono text-[11px] text-zinc-400 transition hover:bg-white/5 hover:text-white"
+          >
+            {expanded ? (
+              <>
+                <ChevronUp className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Minimize</span>
+              </>
             ) : (
-              <CornerDownLeft className="h-3.5 w-3.5" />
+              <>
+                <ChevronDown className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Expand</span>
+              </>
             )}
           </button>
-        </form>
+        </div>
       </div>
+
+      {/* Collapsible Body right inside the Dashboard */}
+      {expanded && (
+        <div>
+          {!ollamaConnected && (
+            <div className="mx-4 mt-3 flex items-start gap-2 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+              <span>
+                Local Ollama is unreachable. Run <code className="font-mono">ollama serve</code> to
+                enable drafting and chat; backtesting and charts continue normally offline.
+              </span>
+            </div>
+          )}
+
+          {/* Chat Message Thread */}
+          <div
+            ref={scrollContainerRef}
+            className="max-h-[360px] min-h-[150px] space-y-3 overflow-y-auto px-4 py-3.5"
+          >
+            <AnimatePresence initial={false}>
+              {messages.map((msg) => {
+                const isUser = msg.role === "user";
+                const codeOpen = Boolean(expandedCodeIds[msg.id]);
+
+                return (
+                  <motion.div
+                    key={msg.id}
+                    initial={reducedMotion ? false : { opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.2 }}
+                    className={`flex flex-col ${isUser ? "items-end" : "items-start"}`}
+                  >
+                    <div
+                      className={`rounded-2xl px-4 py-3 text-xs leading-relaxed ${
+                        isUser
+                          ? "max-w-[85%] rounded-br-md border border-indigo-400/30 bg-gradient-to-br from-indigo-500/25 to-indigo-600/15 text-indigo-50"
+                          : msg.error
+                          ? "w-full rounded-bl-md border border-rose-500/30 bg-rose-500/10 text-rose-100"
+                          : "w-full rounded-bl-md border border-white/8 bg-[#15151D] text-zinc-200"
+                      }`}
+                    >
+                      <div className="mb-1 flex items-center justify-between gap-2 font-mono text-[10px] text-zinc-500">
+                        <span className="flex items-center gap-1.5">
+                          {isUser ? (
+                            <>
+                              <span className="text-indigo-300">You</span>
+                              <span className="rounded bg-white/5 px-1.5 py-0.5 text-[9px] uppercase">
+                                {msg.mode}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <Sparkles className="h-3 w-3 text-emerald-400" />
+                              <span className="text-zinc-300">QuantBench AI</span>
+                            </>
+                          )}
+                        </span>
+                        <span>{msg.timestamp}</span>
+                      </div>
+
+                      <div className="whitespace-pre-wrap break-words">{msg.text}</div>
+
+                      {/* Turn chat insight straight into a strategy */}
+                      {!isUser && msg.mode === "chat" && msg.id !== "welcome" && !msg.error && (
+                        <div className="mt-2.5 border-t border-white/6 pt-2">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                              setMode("draft");
+                              void sendMessage(
+                                `Convert this strategy idea into an executable Python strategy:\n${msg.text.slice(0, 600)}`,
+                                "draft"
+                              );
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 font-mono text-[10px] font-medium text-emerald-300 transition hover:bg-emerald-500/20"
+                          >
+                            <Wand2 className="h-3 w-3" />
+                            <span>Draft This as Executable Strategy</span>
+                          </button>
+                        </div>
+                      )}
+
+                      {/* Full-Width Embedded Strategy Blueprint Card */}
+                      {msg.draft && (
+                        <div className="mt-3 space-y-3 border-t border-white/8 pt-3">
+                          <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+                            <span
+                              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 ${
+                                msg.draft.ast_validation?.valid
+                                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                                  : "border-rose-500/30 bg-rose-500/10 text-rose-300"
+                              }`}
+                            >
+                              {msg.draft.ast_validation?.valid ? (
+                                <ShieldCheck className="h-3.5 w-3.5" />
+                              ) : (
+                                <ShieldAlert className="h-3.5 w-3.5" />
+                              )}
+                              <span>
+                                AST Allowlist:{" "}
+                                {msg.draft.ast_validation?.valid ? "PASSED" : "BLOCKED"}
+                              </span>
+                            </span>
+
+                            <span
+                              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 ${
+                                msg.draft.smoke_test?.passed
+                                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                                  : "border-zinc-700 bg-white/[0.03] text-zinc-400"
+                              }`}
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              <span>
+                                Pytest Smoke:{" "}
+                                {msg.draft.smoke_test
+                                  ? msg.draft.smoke_test.passed
+                                    ? "PASSED"
+                                    : "FAILED"
+                                  : "SKIPPED"}
+                              </span>
+                            </span>
+                          </div>
+
+                          {msg.draft.ast_validation &&
+                            msg.draft.ast_validation.errors.length > 0 && (
+                              <ul className="list-disc space-y-0.5 pl-4 font-mono text-[11px] text-rose-300">
+                                {msg.draft.ast_validation.errors.map((err, i) => (
+                                  <li key={i}>{err}</li>
+                                ))}
+                              </ul>
+                            )}
+
+                          {msg.draft.spec && (
+                            <div className="rounded-xl border border-white/8 bg-[#0B0B10] p-3">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="font-mono text-xs font-semibold text-white">
+                                  {msg.draft.spec.name}
+                                </div>
+                                <span className="font-mono text-[10px] text-zinc-500">
+                                  {msg.draft.spec.indicators.join(" • ")}
+                                </span>
+                              </div>
+                              <p className="mt-1 text-xs text-zinc-400">
+                                {msg.draft.spec.description}
+                              </p>
+                              <div className="mt-2.5 grid gap-3 sm:grid-cols-2">
+                                <div>
+                                  <div className="font-mono text-[10px] text-emerald-400 uppercase">
+                                    Entry Rules
+                                  </div>
+                                  <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11px] text-zinc-300">
+                                    {msg.draft.spec.entry_rules.map((r, idx) => (
+                                      <li key={idx}>{r}</li>
+                                    ))}
+                                  </ul>
+                                </div>
+                                <div>
+                                  <div className="font-mono text-[10px] text-indigo-400 uppercase">
+                                    Exit &amp; Risk Rules
+                                  </div>
+                                  <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11px] text-zinc-300">
+                                    {msg.draft.spec.exit_rules.map((r, idx) => (
+                                      <li key={idx}>{r}</li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              </div>
+                            </div>
+                          )}
+
+                          {msg.draft.python_code && (
+                            <div className="overflow-hidden rounded-xl border border-white/8 bg-[#09090B]">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedCodeIds((prev) => ({
+                                    ...prev,
+                                    [msg.id]: !prev[msg.id],
+                                  }))
+                                }
+                                className="flex w-full items-center justify-between px-3 py-2 font-mono text-[11px] text-zinc-300 transition hover:bg-white/[0.03]"
+                              >
+                                <span className="flex items-center gap-1.5">
+                                  <Code2 className="h-3.5 w-3.5 text-indigo-400" />
+                                  <span>Inspect Generated Python Module</span>
+                                </span>
+                                {codeOpen ? (
+                                  <ChevronDown className="h-3.5 w-3.5 text-zinc-500" />
+                                ) : (
+                                  <ChevronRight className="h-3.5 w-3.5 text-zinc-500" />
+                                )}
+                              </button>
+                              {codeOpen && (
+                                <pre className="max-h-64 overflow-auto border-t border-white/8 p-3 font-mono text-[11px] leading-relaxed text-zinc-200">
+                                  {msg.draft.python_code}
+                                </pre>
+                              )}
+                            </div>
+                          )}
+
+                          {msg.registeredName ? (
+                            <div className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 font-mono text-xs text-emerald-300">
+                              <CheckCircle2 className="h-4 w-4" />
+                              <span>
+                                Registered &ldquo;{msg.registeredName}&rdquo; and selected in
+                                Strategy Builder
+                              </span>
+                            </div>
+                          ) : (
+                            msg.draft.ready_to_register && (
+                              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                                <p className="text-[11px] text-zinc-500">
+                                  {msg.draft.sandbox_notice}
+                                </p>
+                                <div className="flex shrink-0 items-center gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={registeringId === msg.id}
+                                    onClick={() =>
+                                      void handleRegisterFromCard(msg.id, msg.draft!, false)
+                                    }
+                                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/12 px-3 py-2 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/20 disabled:opacity-50"
+                                  >
+                                    <CheckCircle2 className="h-3.5 w-3.5" />
+                                    <span>Approve &amp; Add</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={registeringId === msg.id}
+                                    onClick={() =>
+                                      void handleRegisterFromCard(msg.id, msg.draft!, true)
+                                    }
+                                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-emerald-400 disabled:opacity-50"
+                                  >
+                                    {registeringId === msg.id ? (
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                      <Play className="h-3.5 w-3.5" />
+                                    )}
+                                    <span>Add &amp; Run Backtest</span>
+                                  </button>
+                                </div>
+                              </div>
+                            )
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </motion.div>
+                );
+              })}
+            </AnimatePresence>
+
+            {busy && (
+              <div className="flex items-center gap-2 rounded-2xl border border-indigo-500/25 bg-indigo-500/10 px-4 py-2.5 font-mono text-xs text-indigo-200">
+                <Loader2 className="h-4 w-4 animate-spin text-indigo-400" />
+                <span>
+                  {mode === "draft"
+                    ? `Drafting via ${selectedModel}, validating AST allowlist & running pytest…`
+                    : `Thinking with ${selectedModel}…`}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Bottom Inline Composer & Quick Strategy Chips */}
+          <div className="border-t border-white/8 bg-[#0B0B10] px-4 py-3">
+            <div className="mb-2.5 flex flex-wrap items-center gap-1.5">
+              <span className="font-mono text-[10px] text-zinc-500 uppercase">Quick Ideas:</span>
+              {quickPrompts.map((qp) => (
+                <button
+                  key={qp.label}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setMode(qp.mode);
+                    void sendMessage(qp.prompt, qp.mode);
+                  }}
+                  className="rounded-full border border-white/8 bg-white/[0.03] px-2.5 py-1 font-mono text-[10px] text-zinc-300 transition hover:border-indigo-400/45 hover:bg-indigo-500/12 hover:text-white disabled:opacity-50"
+                >
+                  {qp.label}
+                </button>
+              ))}
+            </div>
+
+            <form onSubmit={handleSubmit} className="flex items-end gap-2.5">
+              <textarea
+                rows={2}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    void sendMessage(input);
+                  }
+                }}
+                placeholder={
+                  mode === "draft"
+                    ? `Describe a ${context.symbol} (${context.timeframe}) strategy to generate, AST-verify, and backtest…`
+                    : `Ask QuantBench AI about your ${context.symbol} run metrics, stop placement, or strategy logic…`
+                }
+                className="min-w-0 flex-1 resize-none rounded-xl border border-white/10 bg-[#14141C] px-3.5 py-2.5 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none focus:border-indigo-400/60"
+              />
+              <button
+                type="submit"
+                disabled={busy || !input.trim()}
+                className="inline-flex h-[52px] shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-500 to-emerald-500 px-4 text-xs font-semibold text-white shadow-[0_0_24px_rgba(99,102,241,0.28)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {busy ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <CornerDownLeft className="h-4 w-4" />
+                )}
+                <span className="hidden sm:inline">
+                  {mode === "draft" ? "Draft & Verify" : "Send"}
+                </span>
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

@@ -59,11 +59,12 @@ def run_coverage_probe(
     ]
 
     for r in results:
+        clean_err = (r.error or "None").replace("\r", " ").replace("\n", " ").replace("|", "/")
         lines.append(
             f"| `{r.symbol}` | `{r.massive_ticker}` | {'Yes' if r.available else 'No'} "
             f"| `{r.data_source}` | `{r.first_bar_utc or '-'}` | `{r.last_bar_utc or '-'}` "
             f"| {r.bar_count} | {r.gap_count} | {r.largest_gap_minutes} "
-            f"| {r.error or 'None'} | {r.notes} |"
+            f"| {clean_err} | {r.notes} |"
         )
 
     lines.extend(

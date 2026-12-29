@@ -74,25 +74,25 @@ export default function WorkbenchCharts({
 
     const baseChartOptions = {
       layout: {
-        background: { type: ColorType.Solid, color: "#0D0D11" },
+        background: { type: ColorType.Solid, color: "transparent" },
         textColor: "#A1A1AA",
         fontFamily: "var(--font-mono), ui-monospace, SFMono-Regular, monospace",
         fontSize: 11,
       },
       grid: {
-        vertLines: { color: "rgba(255, 255, 255, 0.04)" },
-        horzLines: { color: "rgba(255, 255, 255, 0.04)" },
+        vertLines: { color: "rgba(255, 255, 255, 0.035)" },
+        horzLines: { color: "rgba(255, 255, 255, 0.035)" },
       },
       crosshair: {
         mode: CrosshairMode.Normal,
-        vertLine: { color: "rgba(99, 102, 241, 0.45)", labelBackgroundColor: "#18181F" },
-        horzLine: { color: "rgba(99, 102, 241, 0.45)", labelBackgroundColor: "#18181F" },
+        vertLine: { color: "rgba(196, 181, 253, 0.45)", labelBackgroundColor: "#171722" },
+        horzLine: { color: "rgba(196, 181, 253, 0.45)", labelBackgroundColor: "#171722" },
       },
       rightPriceScale: {
-        borderColor: "rgba(255, 255, 255, 0.08)",
+        borderColor: "rgba(255, 255, 255, 0.07)",
       },
       timeScale: {
-        borderColor: "rgba(255, 255, 255, 0.08)",
+        borderColor: "rgba(255, 255, 255, 0.07)",
         timeVisible: true,
         secondsVisible: false,
       },
@@ -101,38 +101,39 @@ export default function WorkbenchCharts({
     const priceChart = createChart(priceEl, {
       ...baseChartOptions,
       width: priceEl.clientWidth,
-      height: 340,
+      height: 345,
     });
 
     const equityChart = createChart(equityEl, {
       ...baseChartOptions,
       width: equityEl.clientWidth,
-      height: 155,
+      height: 165,
     });
 
     const ddChart = createChart(ddEl, {
       ...baseChartOptions,
       width: ddEl.clientWidth,
-      height: 120,
+      height: 165,
     });
 
     // 1. Candlesticks + Volume Histogram + Trade Markers
     const candleSeries = priceChart.addSeries(CandlestickSeries, {
-      upColor: "#10B981",
-      downColor: "#F43F5E",
+      upColor: "#6EE7B7",
+      downColor: "#FB7185",
       borderVisible: false,
-      wickUpColor: "#10B981",
-      wickDownColor: "#F43F5E",
+      wickUpColor: "#6EE7B7",
+      wickDownColor: "#FB7185",
     });
 
-    const candleData = bars.map((b) => ({
-      time: b.time as UTCTimestamp,
-      open: b.open,
-      high: b.high,
-      low: b.low,
-      close: b.close,
-    }));
-    candleSeries.setData(candleData);
+    candleSeries.setData(
+      bars.map((b) => ({
+        time: b.time as UTCTimestamp,
+        open: b.open,
+        high: b.high,
+        low: b.low,
+        close: b.close,
+      }))
+    );
 
     const hasVolume = bars.some((b) => b.volume > 0);
     if (hasVolume) {
@@ -147,12 +148,11 @@ export default function WorkbenchCharts({
         bars.map((b) => ({
           time: b.time as UTCTimestamp,
           value: b.volume,
-          color: b.close >= b.open ? "rgba(16, 185, 129, 0.28)" : "rgba(244, 63, 94, 0.28)",
+          color: b.close >= b.open ? "rgba(110, 231, 183, 0.24)" : "rgba(251, 113, 133, 0.24)",
         }))
       );
     }
 
-    // Map trades onto snapped bar timestamps, sorted ascending as required by Lightweight Charts
     const barTimes = bars.map((b) => b.time);
     const markers: SeriesMarker<Time>[] = [];
     for (const t of trades) {
@@ -161,7 +161,7 @@ export default function WorkbenchCharts({
         markers.push({
           time: entryTime as UTCTimestamp,
           position: t.side === "long" ? "belowBar" : "aboveBar",
-          color: t.side === "long" ? "#10B981" : "#F43F5E",
+          color: t.side === "long" ? "#6EE7B7" : "#FB7185",
           shape: t.side === "long" ? "arrowUp" : "arrowDown",
           text: `${t.side === "long" ? "BUY" : "SELL"} ${t.lots}`,
         });
@@ -171,7 +171,7 @@ export default function WorkbenchCharts({
         markers.push({
           time: exitTime as UTCTimestamp,
           position: t.side === "long" ? "aboveBar" : "belowBar",
-          color: t.net_pnl_usd >= 0 ? "#6366F1" : "#F59E0B",
+          color: t.net_pnl_usd >= 0 ? "#C4B5FD" : "#FDE68A",
           shape: "circle",
           text: t.exit_reason === "take_profit" ? "TP" : t.exit_reason === "stop_loss" ? "SL" : "EXIT",
         });
@@ -180,11 +180,11 @@ export default function WorkbenchCharts({
     markers.sort((a, b) => Number(a.time) - Number(b.time));
     createSeriesMarkers(candleSeries, markers);
 
-    // 2. Equity Curve Pane
+    // 2. Equity Curve Pane (Lavender-Violet liquid glow inspired by Reference 2)
     const equitySeries = equityChart.addSeries(AreaSeries, {
-      lineColor: "#10B981",
-      topColor: "rgba(16, 185, 129, 0.28)",
-      bottomColor: "rgba(16, 185, 129, 0.0)",
+      lineColor: "#C4B5FD",
+      topColor: "rgba(196, 181, 253, 0.32)",
+      bottomColor: "rgba(196, 181, 253, 0.0)",
       lineWidth: 2,
       priceFormat: { type: "price", precision: 2, minMove: 0.01 },
     });
@@ -195,11 +195,11 @@ export default function WorkbenchCharts({
       }))
     );
 
-    // 3. Drawdown % Pane (plotted negative so peaks sit at 0% and drawdowns drop downward)
+    // 3. Drawdown % Pane (Warm Rose/Amber)
     const ddSeries = ddChart.addSeries(AreaSeries, {
-      lineColor: "#F43F5E",
-      topColor: "rgba(244, 63, 94, 0.02)",
-      bottomColor: "rgba(244, 63, 94, 0.28)",
+      lineColor: "#FDE68A",
+      topColor: "rgba(253, 230, 138, 0.02)",
+      bottomColor: "rgba(251, 113, 133, 0.28)",
       lineWidth: 1,
       priceFormat: {
         type: "custom",
@@ -217,7 +217,6 @@ export default function WorkbenchCharts({
     equityChart.timeScale().fitContent();
     ddChart.timeScale().fitContent();
 
-    // Sync visible logical ranges between Equity and Drawdown (and Price when bar lengths align)
     let syncing = false;
     const charts: IChartApi[] = [priceChart, equityChart, ddChart];
     const unsubs: Array<() => void> = [];
@@ -269,64 +268,70 @@ export default function WorkbenchCharts({
   }, [bars, equityCurve, trades]);
 
   return (
-    <div className="min-w-0 space-y-3">
-      {/* Main Price + Volume + Markers Pane */}
-      <div className="min-w-0 overflow-hidden rounded-2xl border border-white/8 bg-[#0D0D11]">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/8 px-4 py-2.5">
-          <div className="flex items-center gap-2.5">
-            <span className="font-mono text-xs font-semibold text-white">
-              {symbol} &bull; {timeframe}
+    <div id="workbench-charts" className="min-w-0 space-y-4">
+      {/* Main Price + Volume + Markers Liquid Glass Pane */}
+      <div className="liquid-glass min-w-0 overflow-hidden rounded-[28px]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/8 px-5 py-3.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="text-sm font-semibold tracking-tight text-white">
+              {symbol} <span className="font-mono text-xs text-zinc-400">&bull; {timeframe}</span>
             </span>
             <span
-              className={`rounded-full border px-2 py-0.5 font-mono text-[10px] uppercase ${
+              className={`rounded-full border px-2.5 py-0.5 font-mono text-[10px] uppercase ${
                 dataSource === "massive_live"
-                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-                  : "border-amber-500/30 bg-amber-500/10 text-amber-300"
+                  ? "border-emerald-300/35 bg-emerald-400/12 text-emerald-200"
+                  : "border-amber-300/30 bg-amber-300/10 text-amber-200"
               }`}
             >
               {dataSource === "massive_live" ? "Massive Live" : "Synthetic Data"}
             </span>
             {barsDownsampled && (
-              <span className="rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 font-mono text-[10px] text-indigo-300">
-                Downsampled {originalBarCount.toLocaleString()} &rarr; {bars.length.toLocaleString()} bars
+              <span className="rounded-full border border-violet-300/30 bg-violet-400/12 px-2.5 py-0.5 font-mono text-[10px] text-violet-200">
+                {originalBarCount.toLocaleString()} &rarr; {bars.length.toLocaleString()} bars
               </span>
             )}
           </div>
           <div className="flex items-center gap-3 font-mono text-[11px] text-zinc-400">
-            <span className="flex items-center gap-1">
-              <span className="h-2 w-2 rounded-full bg-emerald-400" /> Long
+            <span className="flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-emerald-300" /> Long
             </span>
-            <span className="flex items-center gap-1">
+            <span className="flex items-center gap-1.5">
               <span className="h-2 w-2 rounded-full bg-rose-400" /> Short
             </span>
-            <span className="flex items-center gap-1">
-              <span className="h-2 w-2 rounded-full bg-indigo-400" /> Profit Exit
+            <span className="flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-violet-300" /> Target
             </span>
           </div>
         </div>
-        <div ref={priceRef} className="w-full" />
+        <div className="px-2 pb-2">
+          <div ref={priceRef} className="w-full" />
+        </div>
       </div>
 
-      {/* Synced Equity & Drawdown Panes */}
-      <div className="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2">
-        <div className="min-w-0 overflow-hidden rounded-2xl border border-white/8 bg-[#0D0D11]">
-          <div className="flex items-center justify-between border-b border-white/8 px-4 py-2">
-            <span className="font-mono text-[11px] font-semibold text-zinc-300 uppercase">
-              Equity Curve (USD)
+      {/* Synced Equity & Drawdown Liquid Glass Panes */}
+      <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="liquid-glass liquid-glass-hover min-w-0 overflow-hidden rounded-[28px]">
+          <div className="flex items-center justify-between border-b border-white/8 px-5 py-3">
+            <span className="text-xs font-semibold text-white">Equity Curve</span>
+            <span className="rounded-full border border-violet-300/30 bg-violet-400/12 px-2.5 py-0.5 font-mono text-[10px] text-violet-200">
+              USD &bull; Synced
             </span>
-            <span className="font-mono text-[10px] text-emerald-400">Synced Axis</span>
           </div>
-          <div ref={equityRef} className="w-full" />
+          <div className="px-2 pb-2">
+            <div ref={equityRef} className="w-full" />
+          </div>
         </div>
 
-        <div className="min-w-0 overflow-hidden rounded-2xl border border-white/8 bg-[#0D0D11]">
-          <div className="flex items-center justify-between border-b border-white/8 px-4 py-2">
-            <span className="font-mono text-[11px] font-semibold text-zinc-300 uppercase">
-              Drawdown (%)
+        <div className="liquid-glass liquid-glass-hover min-w-0 overflow-hidden rounded-[28px]">
+          <div className="flex items-center justify-between border-b border-white/8 px-5 py-3">
+            <span className="text-xs font-semibold text-white">Drawdown Profile</span>
+            <span className="rounded-full border border-amber-300/30 bg-amber-300/10 px-2.5 py-0.5 font-mono text-[10px] text-amber-200">
+              Peak-to-Trough %
             </span>
-            <span className="font-mono text-[10px] text-rose-400">Peak-to-Trough</span>
           </div>
-          <div ref={ddRef} className="w-full" />
+          <div className="px-2 pb-2">
+            <div ref={ddRef} className="w-full" />
+          </div>
         </div>
       </div>
     </div>

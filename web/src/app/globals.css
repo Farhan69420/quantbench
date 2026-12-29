@@ -6,12 +6,14 @@
 }
 
 :root {
-  --bg-obsidian: #09090b;
-  --bg-surface: #111115;
-  --bg-elevated: #18181f;
-  --border-subtle: rgba(255, 255, 255, 0.08);
-  --accent-emerald: #10b981;
-  --accent-indigo: #6366f1;
+  --bg-obsidian: #060609;
+  --bg-glass: rgba(18, 18, 25, 0.56);
+  --bg-glass-strong: rgba(14, 14, 20, 0.78);
+  --border-glass: rgba(255, 255, 255, 0.09);
+  --accent-lavender: #c4b5fd;
+  --accent-mint: #6ee7b7;
+  --accent-gold: #fde68a;
+  --accent-cyan: #7dd3fc;
 }
 
 * {
@@ -30,35 +32,164 @@ body {
   overflow-x: hidden;
 }
 
-.bg-quant-grid {
-  background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
-  background-size: 48px 48px;
-}
-
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Liquid Glass Surfaces */
+.liquid-glass {
+  position: relative;
+  background: linear-gradient(
+    160deg,
+    rgba(255, 255, 255, 0.055) 0%,
+    rgba(255, 255, 255, 0.02) 48%,
+    rgba(16, 16, 24, 0.55) 100%
+  );
+  backdrop-filter: blur(24px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.14),
+    inset 0 -1px 0 0 rgba(255, 255, 255, 0.03),
+    0 20px 50px -20px rgba(0, 0, 0, 0.85);
+}
+
+.liquid-glass-hover {
+  transition:
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.28s ease,
+    box-shadow 0.28s ease,
+    background 0.28s ease;
+}
+
+.liquid-glass-hover:hover {
+  transform: translateY(-3px);
+  border-color: rgba(196, 181, 253, 0.32);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.22),
+    0 24px 60px -18px rgba(0, 0, 0, 0.9),
+    0 0 36px -8px rgba(167, 139, 250, 0.22);
+}
+
+.liquid-pill {
+  background: rgba(255, 255, 255, 0.045);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+/* Prismatic Iridescent Border (Reference 1 AI Prompt Card) */
+.iridescent-frame {
+  position: relative;
+  border-radius: 26px;
+  padding: 1.5px;
+  background: linear-gradient(
+    125deg,
+    rgba(196, 181, 253, 0.55) 0%,
+    rgba(125, 211, 252, 0.42) 25%,
+    rgba(253, 230, 138, 0.38) 52%,
+    rgba(244, 114, 182, 0.42) 78%,
+    rgba(110, 231, 183, 0.5) 100%
+  );
+  background-size: 220% 220%;
+  animation: prism-shift 12s ease infinite;
+  box-shadow:
+    0 0 42px -12px rgba(167, 139, 250, 0.28),
+    0 24px 60px -24px rgba(0, 0, 0, 0.95);
+}
+
+.iridescent-frame:focus-within {
+  box-shadow:
+    0 0 54px -8px rgba(167, 139, 250, 0.45),
+    0 0 28px -8px rgba(125, 211, 252, 0.3),
+    0 24px 60px -20px rgba(0, 0, 0, 0.95);
+}
+
+.iridescent-inner {
+  border-radius: 24.5px;
+  background: linear-gradient(
+    180deg,
+    rgba(14, 14, 20, 0.92) 0%,
+    rgba(9, 9, 13, 0.96) 100%
+  );
+  backdrop-filter: blur(28px);
+  -webkit-backdrop-filter: blur(28px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+/* Architectural Dashed Grid (Reference 1) */
+.bg-dashed-grid {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 64px 64px;
+}
+
+/* 3D Perspective Wireframe Grid Floor */
+.perspective-grid-plane {
+  background-image:
+    linear-gradient(to right, rgba(196, 181, 253, 0.16) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(125, 211, 252, 0.14) 1px, transparent 1px);
+  background-size: 56px 56px;
+  transform: perspective(780px) rotateX(64deg) scale(1.65);
+  transform-origin: center top;
+  mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.85) 35%, transparent 95%);
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgba(0, 0, 0, 0.85) 35%,
+    transparent 95%
+  );
+  animation: grid-drift 28s linear infinite;
+}
+
+@keyframes prism-shift {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes grid-drift {
+  0% {
+    background-position: 0 0;
+  }
+  100% {
+    background-position: 0 56px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
   }
+  .iridescent-frame,
+  .perspective-grid-plane {
+    animation: none;
+  }
+  .liquid-glass-hover:hover {
+    transform: none;
+  }
 }
 
-/* Custom slim dark scrollbars */
+/* Slim dark scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #09090b;
+  background: #060609;
 }
 ::-webkit-scrollbar-thumb {
-  background: #27272a;
+  background: rgba(255, 255, 255, 0.14);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #3f3f46;
+  background: rgba(196, 181, 253, 0.35);
 }

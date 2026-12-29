@@ -54,8 +54,9 @@ def test_canonical_schema_and_utc_timestamps() -> None:
     assert (res.df["low"] <= res.df["close"]).all()
 
 
-def test_all_six_universe_symbols_and_sp500_zero_volume() -> None:
-    symbols = list(load_symbols_config().symbols.keys())
+def test_all_six_universe_symbols_and_volume_semantics() -> None:
+    cfg = load_symbols_config().symbols
+    symbols = list(cfg.keys())
     assert set(symbols) == {"XAUUSD", "GBPJPY", "USDCHF", "NQ", "S&P", "BTCUSD"}
 
     # Monday 14:30-15:00 UTC is inside NY RTH (09:30-10:00 EST)
@@ -64,7 +65,7 @@ def test_all_six_universe_symbols_and_sp500_zero_volume() -> None:
     for sym in symbols:
         res = generate_synthetic_1m_bars(sym, start, end)
         assert res.df.height > 0, f"Expected bars for {sym}"
-        if sym == "S&P":
+        if cfg[sym].volume_semantics == "index_no_volume":
             assert (res.df["volume"] == 0.0).all()
         else:
             assert (res.df["volume"] > 0.0).all()

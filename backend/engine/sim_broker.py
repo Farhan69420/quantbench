@@ -61,6 +61,7 @@ class SimBroker:
             tick_size=base_sym.tick_size,
             lot_step=base_sym.lot_step,
             min_lot=base_sym.min_lot,
+            leverage=ov.leverage if ov.leverage is not None else base_sym.leverage,
             quote_currency=base_sym.quote_currency,
             spread_bps=ov.spread_bps if ov.spread_bps is not None else base_sym.spread_bps,
             slippage_bps=ov.slippage_bps if ov.slippage_bps is not None else base_sym.slippage_bps,
@@ -101,6 +102,12 @@ class SimBroker:
             if ov.daily_drawdown_lockout_pct is not None
             else self.broker_cfg.default_daily_drawdown_lockout_pct
         )
+        self.leverage = float(self.sym_cfg.leverage)
+        self.max_overall_drawdown_pct = ov.max_overall_drawdown_pct
+        self.trailing_drawdown = bool(ov.trailing_drawdown)
+        self.daily_drawdown_basis = ov.daily_drawdown_basis
+        self.max_lot_size = ov.max_lot_size
+        self.max_daily_trades = ov.max_daily_trades
         self.session_filter_enabled = ov.session_filter_enabled
         self.fx_rates_by_ts = fx_rates_by_ts or {}
 
@@ -118,20 +125,30 @@ class SimBroker:
         self._order_seq: int = 0
         self._trade_seq: int = 0
 
-        # Daily drawdown tracking
+        # Daily & overall drawdown + margin tracking
         self._current_trading_day: str | None = None
         self._day_start_equity: float = self.initial_balance_usd
         self._locked_out_day: str | None = None
+        self._daily_trades_count: int = 0
         self.daily_lockout_triggers: int = 0
         self._peak_equity: float = self.initial_balance_usd
+        self.peak_margin_used_pct: float = 0.0
+        self.overall_drawdown_breached: bool = False
+        self.max_daily_loss_pct_observed: float = 0.0
 
     def effective_config_dict(self) -> dict[str, object]:
         return {
             "symbol": self.symbol,
             "account_currency": self.broker_cfg.account_currency,
             "initial_balance_usd": self.initial_balance_usd,
+            "leverage": self.leverage,
             "risk_per_trade_pct": self.risk_per_trade_pct,
             "daily_drawdown_lockout_pct": self.daily_drawdown_lockout_pct,
+            "max_overall_drawdown_pct": self.max_overall_drawdown_pct,
+            "trailing_drawdown": self.trailing_drawdown,
+            "daily_drawdown_basis": self.daily_drawdown_basis,
+            "max_lot_size": self.max_lot_size,
+            "max_daily_trades": self.max_daily_trades,
             "session_filter_enabled": self.session_filter_enabled,
             **self.sym_cfg.model_dump(),
         }
@@ -201,6 +218,16 @@ class SimBroker:
             return 0.0
 
         raw_lots = risk_budget_usd / risk_per_lot_usd
+
+        # Enforce CFD leverage margin ceiling: required_margin = notional_usd / leverage <= equity_usd
+        notional_per_lot_usd = (entry_price * self.sym_cfg.contract_size) / fx_rate
+        if notional_per_lot_usd > 0 and self.leverage > 0:
+            max_margin_lots = (equity_usd * self.leverage) / notional_per_lot_usd
+            raw_lots = min(raw_lots, max_margin_lots)
+
+        if self.max_lot_size is not None:
+            raw_lots = min(raw_lots, self.max_lot_size)
+
         step = self.sym_cfg.lot_step
         floored_lots = math.floor((raw_lots + 1e-12) / step) * step
         floored_lots = round(floored_lots, 8)
@@ -359,7 +386,9 @@ class SimBroker:
             return
 
         day_key = self._trading_day_key(bar.timestamp_utc)
-        if self._locked_out_day == day_key:
+        if self.overall_drawdown_breached or self._locked_out_day == day_key:
+            return
+        if self.max_daily_trades is not None and self._daily_trades_count >= self.max_daily_trades:
             return
         if not self.is_in_session(bar.timestamp_utc):
             return
@@ -387,6 +416,13 @@ class SimBroker:
 
         entry_comm_usd = self._side_commission_usd(lots, entry_price, fx_rate)
         self.balance_usd -= entry_comm_usd
+        self._daily_trades_count += 1
+        # Track peak margin utilization %
+        notional_usd = (lots * self.sym_cfg.contract_size * entry_price) / fx_rate
+        if self.balance_usd > 0 and self.leverage > 0:
+            margin_used_pct = ((notional_usd / self.leverage) / self.balance_usd) * 100.0
+            if margin_used_pct > self.peak_margin_used_pct:
+                self.peak_margin_used_pct = margin_used_pct
         self.position = OpenPosition(
             position_id=order.order_id,
             symbol=self.symbol,
@@ -411,7 +447,12 @@ class SimBroker:
         day_key = self._trading_day_key(bar.timestamp_utc)
         if self._current_trading_day != day_key:
             self._current_trading_day = day_key
-            self._day_start_equity = self.current_equity_usd(bar)
+            self._day_start_equity = (
+                self.balance_usd
+                if self.daily_drawdown_basis == "balance"
+                else self.current_equity_usd(bar)
+            )
+            self._daily_trades_count = 0
             if self._locked_out_day != day_key:
                 self._locked_out_day = None
 
@@ -424,10 +465,15 @@ class SimBroker:
         # 3. Check stop-loss / take-profit against bar OHLC (gaps at open, stop before target)
         self._check_intrabar_exit(bar)
 
-        # 4. Evaluate daily drawdown lockout
+        # 4. Evaluate daily drawdown lockout & optional overall prop-firm drawdown circuit breaker
         eq = self.current_equity_usd(bar)
+        if eq > self._peak_equity:
+            self._peak_equity = eq
+
         if self._day_start_equity > 0:
             day_dd_pct = ((self._day_start_equity - eq) / self._day_start_equity) * 100.0
+            if day_dd_pct > self.max_daily_loss_pct_observed:
+                self.max_daily_loss_pct_observed = day_dd_pct
             if day_dd_pct >= self.daily_drawdown_lockout_pct and self._locked_out_day != day_key:
                 self._locked_out_day = day_key
                 self.daily_lockout_triggers += 1
@@ -436,9 +482,18 @@ class SimBroker:
                     self._close_position(bar, bar.close, "lockout_close")
                     eq = self.balance_usd
 
+        if self.max_overall_drawdown_pct is not None and not self.overall_drawdown_breached:
+            floor_base = self._peak_equity if self.trailing_drawdown else self.initial_balance_usd
+            if floor_base > 0:
+                overall_dd_pct = ((floor_base - eq) / floor_base) * 100.0
+                if overall_dd_pct >= self.max_overall_drawdown_pct:
+                    self.overall_drawdown_breached = True
+                    self.pending_order = None
+                    if self.position is not None:
+                        self._close_position(bar, bar.close, "lockout_close")
+                        eq = self.balance_usd
+
         # 5. Record mark-to-market equity & drawdown
-        if eq > self._peak_equity:
-            self._peak_equity = eq
         dd_pct = ((self._peak_equity - eq) / self._peak_equity) * 100.0 if self._peak_equity > 0 else 0.0
         self.equity_curve.append(
             {

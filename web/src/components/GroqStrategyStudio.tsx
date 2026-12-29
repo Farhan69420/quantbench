@@ -707,46 +707,48 @@ export default function GroqStrategyStudio({
                       </div>
                     )}
 
-                    {/* Strategy Blueprint Card */}
-                    {msg.draft && (
+                    {/* Strategy Blueprint Card (only render AST/Pytest pills when code validation actually ran) */}
+                    {msg.draft && (msg.draft.ast_validation || msg.draft.strategy_spec || msg.draft.python_code) && (
                       <div className="mt-3 space-y-3 border-t border-white/10 pt-3">
-                        <div className="flex flex-wrap items-center gap-2 font-mono text-[10px]">
-                          <span
-                            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 ${
-                              msg.draft.ast_validation?.valid
-                                ? "border-emerald-300/35 bg-emerald-400/12 text-emerald-200"
-                                : "border-rose-400/35 bg-rose-500/12 text-rose-200"
-                            }`}
-                          >
-                            {msg.draft.ast_validation?.valid ? (
-                              <ShieldCheck className="h-3.5 w-3.5" />
-                            ) : (
-                              <ShieldAlert className="h-3.5 w-3.5" />
-                            )}
-                            <span>
-                              AST Allowlist:{" "}
-                              {msg.draft.ast_validation?.valid ? "PASSED" : "BLOCKED"}
+                        {msg.draft.ast_validation && (
+                          <div className="flex flex-wrap items-center gap-2 font-mono text-[10px]">
+                            <span
+                              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 ${
+                                msg.draft.ast_validation.valid
+                                  ? "border-emerald-300/35 bg-emerald-400/12 text-emerald-200"
+                                  : "border-rose-400/35 bg-rose-500/12 text-rose-200"
+                              }`}
+                            >
+                              {msg.draft.ast_validation.valid ? (
+                                <ShieldCheck className="h-3.5 w-3.5" />
+                              ) : (
+                                <ShieldAlert className="h-3.5 w-3.5" />
+                              )}
+                              <span>
+                                AST Allowlist:{" "}
+                                {msg.draft.ast_validation.valid ? "PASSED" : "BLOCKED"}
+                              </span>
                             </span>
-                          </span>
 
-                          <span
-                            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 ${
-                              msg.draft.smoke_test?.passed
-                                ? "border-emerald-300/35 bg-emerald-400/12 text-emerald-200"
-                                : "border-white/10 bg-white/[0.03] text-zinc-400"
-                            }`}
-                          >
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            <span>
-                              Pytest Smoke:{" "}
-                              {msg.draft.smoke_test
-                                ? msg.draft.smoke_test.passed
-                                  ? "PASSED"
-                                  : "FAILED"
-                                : "SKIPPED"}
+                            <span
+                              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 ${
+                                msg.draft.smoke_test?.passed
+                                  ? "border-emerald-300/35 bg-emerald-400/12 text-emerald-200"
+                                  : "border-white/10 bg-white/[0.03] text-zinc-400"
+                              }`}
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              <span>
+                                Pytest Smoke:{" "}
+                                {msg.draft.smoke_test
+                                  ? msg.draft.smoke_test.passed
+                                    ? "PASSED"
+                                    : "FAILED"
+                                  : "SKIPPED"}
+                              </span>
                             </span>
-                          </span>
-                        </div>
+                          </div>
+                        )}
 
                         {msg.draft.ast_validation &&
                           msg.draft.ast_validation.errors.length > 0 && (

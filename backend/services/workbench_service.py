@@ -17,9 +17,10 @@ from backend.config import (
     load_broker_config,
     load_symbols_config,
 )
-from backend.data.cache import ParquetBarCache
+from backend.data.cache import ParquetBarCache, resample_bars
 from backend.data.massive_client import MassiveClient
 from backend.engine.models import BrokerOverride
+from backend.engine.prop_firm import PropFirmConfig, evaluate_prop_firm_challenge
 from backend.engine.runner import run_replay
 from backend.engine.walk_forward import run_walk_forward as engine_run_walk_forward
 from backend.strategies.registry import create_strategy, list_strategies
@@ -210,7 +211,7 @@ class WorkbenchService:
         if req.symbol not in symbols_cfg.symbols:
             raise ValueError(f"Unknown symbol '{req.symbol}'. Valid: {list(symbols_cfg.symbols.keys())}")
         start_dt, end_dt = _parse_window(req.lookback_days, req.start_utc, req.end_utc)
-        derive = ("15m", "1h") if req.base_timeframe == "5m" else ("5m", "15m", "1h")
+        derive = ("15m", "1h", "4h", "1d") if req.base_timeframe == "5m" else ("5m", "15m", "1h", "4h", "1d")
         summary = self.cache.ingest_symbol(
             symbol=req.symbol,
             start_utc=start_dt,
@@ -246,11 +247,19 @@ class WorkbenchService:
         seed: int,
     ) -> tuple[pl.DataFrame, str]:
         base_tf = "1m" if timeframe == "1m" else "5m"
-        derive = ("5m", "15m", "1h") if base_tf == "1m" else ("15m", "1h")
+        derive = ("5m", "15m", "1h", "4h", "1d") if base_tf == "1m" else ("15m", "1h", "4h", "1d")
         cached_source = self.cache.get_data_source(symbol)
 
         df = self.cache.load_bars(symbol, timeframe, start_dt, end_dt)
-        if not dry_run and cached_source == "massive_live" and df.height > 0:
+        # If higher TF (e.g. 4h/1d) isn't materialized yet but 5m is cached, derive locally in ms!
+        if df.height == 0 and timeframe in ("15m", "1h", "4h", "1d"):
+            base_df = self.cache.load_bars(symbol, "5m")
+            if base_df.height > 0:
+                derived_df = resample_bars(base_df, timeframe)
+                self.cache.write_bars(symbol, timeframe, derived_df, data_source=cached_source)
+                df = self.cache.load_bars(symbol, timeframe, start_dt, end_dt)
+
+        if not dry_run and cached_source.startswith("massive_") and df.height > 0:
             return df, cached_source
 
         missing = self.cache.compute_missing_ranges(symbol, start_dt, end_dt, timeframe=base_tf)
@@ -404,6 +413,7 @@ class WorkbenchService:
         run_id: str,
         max_bars: int = 1500,
         max_equity_points: int = 1500,
+        chart_timeframe: str | None = None,
     ) -> dict[str, Any]:
         run_dir = self.runs_dir / run_id
         meta_file = run_dir / "metadata.json"
@@ -431,16 +441,24 @@ class WorkbenchService:
                 }
             )
 
-        # Load corresponding market bars from Parquet cache for candlestick + marker chart
+        # Load market bars at requested chart_timeframe (5m/15m/1h/4h/1d) or the run's native timeframe
+        active_tf = chart_timeframe or meta["timeframe"]
         start_dt = datetime.fromisoformat(meta["start_utc"])
         end_dt = datetime.fromisoformat(meta["end_utc"])
-        bars_df = self.cache.load_bars(meta["symbol"], meta["timeframe"], start_dt, end_dt)
+        bars_df = self.cache.load_bars(meta["symbol"], active_tf, start_dt, end_dt)
+        if bars_df.height == 0 and active_tf in ("15m", "1h", "4h", "1d"):
+            base_df = self.cache.load_bars(meta["symbol"], "5m", start_dt, end_dt)
+            if base_df.height == 0:
+                base_df = self.cache.load_bars(meta["symbol"], meta["timeframe"], start_dt, end_dt)
+            if base_df.height > 0:
+                bars_df = resample_bars(base_df, active_tf)
         bars_out, bars_downsampled = downsample_bars_for_chart(bars_df, max_points=max_bars)
 
         return {
             "run_id": run_id,
             "metadata": meta,
             "metrics": metrics,
+            "chart_timeframe": active_tf,
             "bars": bars_out,
             "bars_downsampled": bars_downsampled,
             "original_bar_count": bars_df.height,
@@ -448,3 +466,21 @@ class WorkbenchService:
             "equity_downsampled": eq_downsampled,
             "trades": trades_out,
         }
+
+    def evaluate_prop_firm(self, run_id: str, cfg: PropFirmConfig) -> dict[str, Any]:
+        run_dir = self.runs_dir / run_id
+        meta_file = run_dir / "metadata.json"
+        if not meta_file.exists():
+            raise FileNotFoundError(f"Run '{run_id}' not found")
+        meta = json.loads(meta_file.read_text(encoding="utf-8"))
+        eq_df = pl.read_parquet(run_dir / "equity.parquet")
+        tr_df = pl.read_parquet(run_dir / "trades.parquet")
+        base_risk = float(meta.get("broker_config", {}).get("risk_per_trade_pct") or 1.0)
+        res = evaluate_prop_firm_challenge(
+            run_id=run_id,
+            trades_df=tr_df,
+            equity_df=eq_df,
+            base_risk_per_trade_pct=base_risk,
+            cfg=cfg,
+        )
+        return res.model_dump()

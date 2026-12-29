@@ -1,4 +1,4 @@
-export type Timeframe = "1m" | "5m" | "15m" | "1h";
+export type Timeframe = "1m" | "5m" | "15m" | "1h" | "4h" | "1d";
 
 export interface HealthResponse {
   status: string;
@@ -49,6 +49,7 @@ export interface BrokerSymbolInfo {
   tick_size: number;
   lot_step: number;
   min_lot: number;
+  leverage: number;
   quote_currency: string;
   spread_bps: number;
   slippage_bps: number;
@@ -156,6 +157,10 @@ export interface RunMetrics {
   total_slippage_cost_usd: number;
   total_swap_usd: number;
   daily_lockout_triggers: number;
+  leverage_used?: number;
+  peak_margin_used_pct?: number;
+  overall_drawdown_breached?: boolean;
+  max_daily_loss_pct_observed?: number;
   oos_only?: boolean;
   fold_count?: number;
   folds?: WalkForwardFold[];
@@ -216,12 +221,61 @@ export interface RunDetail {
   run_id: string;
   metadata: RunMetadata;
   metrics: RunMetrics;
+  chart_timeframe?: string;
   bars: BarPoint[];
   bars_downsampled: boolean;
   original_bar_count: number;
   equity_curve: EquityPoint[];
   equity_downsampled: boolean;
   trades: TradeRow[];
+}
+
+export interface PropFirmConfig {
+  preset_name: string;
+  account_size_usd: number;
+  steps: 1 | 2;
+  phase1_target_pct: number;
+  phase2_target_pct: number;
+  max_daily_loss_pct: number;
+  max_overall_loss_pct: number;
+  trailing_drawdown: boolean;
+  min_trading_days: number;
+  max_days: number;
+  leverage: number;
+  risk_per_trade_pct: number;
+  simulations: number;
+  seed: number;
+}
+
+export interface RiskSensitivityPoint {
+  risk_per_trade_pct: number;
+  pass_probability_pct: number;
+  daily_breach_prob_pct: number;
+  overall_breach_prob_pct: number;
+}
+
+export interface PropFirmEvaluationResult {
+  run_id: string;
+  preset_name: string;
+  steps: number;
+  simulations: number;
+  sample_trades_used: number;
+  avg_trades_per_active_day: number;
+  pass_probability_pct: number;
+  phase1_pass_prob_pct: number;
+  phase2_pass_prob_pct: number;
+  daily_breach_prob_pct: number;
+  overall_breach_prob_pct: number;
+  timeout_prob_pct: number;
+  median_days_to_pass: number | null;
+  historical_passed_phase1: boolean;
+  historical_max_daily_dd_pct: number;
+  historical_max_overall_dd_pct: number;
+  historical_total_return_pct: number;
+  risk_rating: "Strong Edge" | "Moderate Odds" | "High Risk" | "Unlikely";
+  recommendation: string;
+  risk_sensitivity: RiskSensitivityPoint[];
+  config: PropFirmConfig;
 }
 
 export interface StrategySpec {

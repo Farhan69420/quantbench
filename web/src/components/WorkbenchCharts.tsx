@@ -15,11 +15,21 @@ import {
   type Time,
   type UTCTimestamp,
 } from "lightweight-charts";
-import type { BarPoint, EquityPoint, TradeRow } from "@/lib/types";
+import type { BarPoint, EquityPoint, Timeframe, TradeRow } from "@/lib/types";
+
+const CHART_TIMEFRAMES: Array<{ id: Timeframe; label: string }> = [
+  { id: "5m", label: "5m" },
+  { id: "15m", label: "15m" },
+  { id: "1h", label: "1H" },
+  { id: "4h", label: "4H" },
+  { id: "1d", label: "1D" },
+];
 
 interface WorkbenchChartsProps {
   symbol: string;
-  timeframe: string;
+  timeframe: Timeframe;
+  onChangeTimeframe: (tf: Timeframe) => void;
+  switchingTimeframe?: boolean;
   bars: BarPoint[];
   barsDownsampled: boolean;
   originalBarCount: number;
@@ -55,6 +65,8 @@ function snapToNearestBarTime(targetUnix: number, barTimes: number[]): number | 
 export default function WorkbenchCharts({
   symbol,
   timeframe,
+  onChangeTimeframe,
+  switchingTimeframe = false,
   bars,
   barsDownsampled,
   originalBarCount,
@@ -85,38 +97,38 @@ export default function WorkbenchCharts({
       },
       crosshair: {
         mode: CrosshairMode.Normal,
-        vertLine: { color: "rgba(196, 181, 253, 0.45)", labelBackgroundColor: "#171722" },
-        horzLine: { color: "rgba(196, 181, 253, 0.45)", labelBackgroundColor: "#171722" },
+        vertLine: { color: "rgba(167, 139, 250, 0.5)", labelBackgroundColor: "#191529" },
+        horzLine: { color: "rgba(167, 139, 250, 0.5)", labelBackgroundColor: "#191529" },
       },
       rightPriceScale: {
-        borderColor: "rgba(255, 255, 255, 0.07)",
+        borderColor: "rgba(255, 255, 255, 0.08)",
       },
       timeScale: {
-        borderColor: "rgba(255, 255, 255, 0.07)",
-        timeVisible: true,
+        borderColor: "rgba(255, 255, 255, 0.08)",
+        timeVisible: timeframe !== "1d",
         secondsVisible: false,
       },
     };
 
+    // Generous expanded primary chart height (520px) for commanding fintech screen coverage
     const priceChart = createChart(priceEl, {
       ...baseChartOptions,
       width: priceEl.clientWidth,
-      height: 345,
+      height: 520,
     });
 
     const equityChart = createChart(equityEl, {
       ...baseChartOptions,
       width: equityEl.clientWidth,
-      height: 165,
+      height: 205,
     });
 
     const ddChart = createChart(ddEl, {
       ...baseChartOptions,
       width: ddEl.clientWidth,
-      height: 165,
+      height: 205,
     });
 
-    // 1. Candlesticks + Volume Histogram + Trade Markers
     const candleSeries = priceChart.addSeries(CandlestickSeries, {
       upColor: "#6EE7B7",
       downColor: "#FB7185",
@@ -142,7 +154,7 @@ export default function WorkbenchCharts({
         priceScaleId: "",
       });
       volSeries.priceScale().applyOptions({
-        scaleMargins: { top: 0.82, bottom: 0 },
+        scaleMargins: { top: 0.84, bottom: 0 },
       });
       volSeries.setData(
         bars.map((b) => ({
@@ -180,11 +192,10 @@ export default function WorkbenchCharts({
     markers.sort((a, b) => Number(a.time) - Number(b.time));
     createSeriesMarkers(candleSeries, markers);
 
-    // 2. Equity Curve Pane (Lavender-Violet liquid glow inspired by Reference 2)
     const equitySeries = equityChart.addSeries(AreaSeries, {
       lineColor: "#C4B5FD",
-      topColor: "rgba(196, 181, 253, 0.32)",
-      bottomColor: "rgba(196, 181, 253, 0.0)",
+      topColor: "rgba(167, 139, 250, 0.36)",
+      bottomColor: "rgba(167, 139, 250, 0.0)",
       lineWidth: 2,
       priceFormat: { type: "price", precision: 2, minMove: 0.01 },
     });
@@ -195,7 +206,6 @@ export default function WorkbenchCharts({
       }))
     );
 
-    // 3. Drawdown % Pane (Warm Rose/Amber)
     const ddSeries = ddChart.addSeries(AreaSeries, {
       lineColor: "#FDE68A",
       topColor: "rgba(253, 230, 138, 0.02)",
@@ -265,25 +275,33 @@ export default function WorkbenchCharts({
       unsubs.forEach((fn) => fn());
       charts.forEach((c) => c.remove());
     };
-  }, [bars, equityCurve, trades]);
+  }, [bars, equityCurve, trades, timeframe]);
+
+  const sourceLabel =
+    dataSource === "massive_live"
+      ? "Massive Live"
+      : dataSource.startsWith("massive_proxy_")
+      ? `Massive (${dataSource.replace("massive_proxy_", "").toUpperCase()} Proxy)`
+      : "Synthetic Data";
 
   return (
     <div id="workbench-charts" className="min-w-0 space-y-4">
-      {/* Main Price + Volume + Markers Liquid Glass Pane */}
+      {/* Expanded 520px Price + Volume + Markers Liquid Glass Pane */}
       <div className="liquid-glass min-w-0 overflow-hidden rounded-[28px]">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/8 px-5 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/8 px-5 py-3.5">
           <div className="flex flex-wrap items-center gap-2.5">
-            <span className="text-sm font-semibold tracking-tight text-white">
-              {symbol} <span className="font-mono text-xs text-zinc-400">&bull; {timeframe}</span>
+            <span className="text-base font-semibold tracking-tight text-white">
+              {symbol}{" "}
+              <span className="font-mono text-xs text-violet-300">&bull; {timeframe.toUpperCase()}</span>
             </span>
             <span
               className={`rounded-full border px-2.5 py-0.5 font-mono text-[10px] uppercase ${
-                dataSource === "massive_live"
+                dataSource.startsWith("massive_")
                   ? "border-emerald-300/35 bg-emerald-400/12 text-emerald-200"
                   : "border-amber-300/30 bg-amber-300/10 text-amber-200"
               }`}
             >
-              {dataSource === "massive_live" ? "Massive Live" : "Synthetic Data"}
+              {sourceLabel}
             </span>
             {barsDownsampled && (
               <span className="rounded-full border border-violet-300/30 bg-violet-400/12 px-2.5 py-0.5 font-mono text-[10px] text-violet-200">
@@ -291,28 +309,55 @@ export default function WorkbenchCharts({
               </span>
             )}
           </div>
-          <div className="flex items-center gap-3 font-mono text-[11px] text-zinc-400">
-            <span className="flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-emerald-300" /> Long
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-rose-400" /> Short
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-violet-300" /> Target
-            </span>
+
+          {/* Interactive 5-Timeframe Switcher right on the Chart Header */}
+          <div className="flex flex-wrap items-center gap-3">
+            <div
+              role="group"
+              aria-label="Chart timeframe selector"
+              className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-black/50 p-1"
+            >
+              {CHART_TIMEFRAMES.map((tf) => (
+                <button
+                  key={tf.id}
+                  type="button"
+                  disabled={switchingTimeframe}
+                  onClick={() => onChangeTimeframe(tf.id)}
+                  className={`rounded-full px-3 py-1 font-mono text-[11px] font-semibold transition ${
+                    timeframe === tf.id
+                      ? "bg-white text-zinc-950 shadow-[0_0_16px_rgba(255,255,255,0.28)]"
+                      : "text-zinc-400 hover:text-white"
+                  }`}
+                >
+                  {tf.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="hidden items-center gap-3 font-mono text-[11px] text-zinc-400 sm:flex">
+              <span className="flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-emerald-300" /> Long
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-rose-400" /> Short
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-violet-300" /> Target
+              </span>
+            </div>
           </div>
         </div>
-        <div className="px-2 pb-2">
-          <div ref={priceRef} className="w-full" />
+
+        <div className={`px-2 pb-2 transition-opacity ${switchingTimeframe ? "opacity-55" : "opacity-100"}`}>
+          <div ref={priceRef} className="min-h-[520px] w-full" />
         </div>
       </div>
 
-      {/* Synced Equity & Drawdown Liquid Glass Panes */}
+      {/* Synced Equity & Drawdown Panes */}
       <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="liquid-glass liquid-glass-hover min-w-0 overflow-hidden rounded-[28px]">
           <div className="flex items-center justify-between border-b border-white/8 px-5 py-3">
-            <span className="text-xs font-semibold text-white">Equity Curve</span>
+            <span className="text-xs font-semibold text-white">Portfolio Equity Curve</span>
             <span className="rounded-full border border-violet-300/30 bg-violet-400/12 px-2.5 py-0.5 font-mono text-[10px] text-violet-200">
               USD &bull; Synced
             </span>

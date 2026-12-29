@@ -8,12 +8,12 @@ interface LiquidBackdropProps {
 }
 
 /**
- * Shared 3D perspective wireframe grid + liquid glass aurora refraction +
- * subtle cursor spotlight backdrop for both the Landing Page and Workbench Dashboard.
+ * Cosmic violet luminous orbital arc backdrop + subtle 3D perspective wireframe grid +
+ * liquid-glass cursor refraction spotlight (inspired by Customy + Fitonist dark fintech aesthetic).
  */
 export default function LiquidBackdrop({ intensity = "dashboard" }: LiquidBackdropProps) {
   const reducedMotion = Boolean(useReducedMotion());
-  const [cursor, setCursor] = useState<{ x: number; y: number }>({ x: 50, y: 24 });
+  const [cursor, setCursor] = useState<{ x: number; y: number }>({ x: 50, y: 22 });
 
   useEffect(() => {
     if (reducedMotion) return;
@@ -39,55 +39,137 @@ export default function LiquidBackdrop({ intensity = "dashboard" }: LiquidBackdr
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#060609]"
+      className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#04030A]"
     >
-      {/* Subtle architectural grid */}
-      <div className="absolute inset-0 bg-dashed-grid opacity-70" />
+      {/* Subtle architectural dashed grid */}
+      <div className="absolute inset-0 bg-dashed-grid opacity-55" />
 
-      {/* 3D Perspective Grid Plane (upper horizon + lower depth floor) */}
+      {/* 3D Perspective Grid Floor */}
       <div
-        className={`absolute inset-x-0 top-0 h-[58vh] ${
-          isHero ? "opacity-55" : "opacity-35"
+        className={`absolute inset-x-0 top-0 h-[56vh] ${
+          isHero ? "opacity-45" : "opacity-28"
         }`}
       >
         <div className="perspective-grid-plane h-full w-full" />
       </div>
 
-      {/* Liquid Aurora Orbs (Lavender, Ice Cyan, Mint, Soft Gold) */}
-      <div
-        className={`absolute -top-36 left-1/2 -translate-x-1/2 rounded-full blur-[120px] ${
-          isHero ? "h-[520px] w-[960px] opacity-85" : "h-[420px] w-[820px] opacity-55"
+      {/* Sweeping Cosmic Luminous Orbital Light Arcs (Customy Reference Signature) */}
+      <svg
+        viewBox="0 0 1440 900"
+        preserveAspectRatio="xMidYMid slice"
+        className={`absolute inset-0 h-full w-full ${
+          isHero ? "opacity-95" : "opacity-65"
         }`}
-        style={{
-          background:
-            "radial-gradient(ellipse at center, rgba(196,181,253,0.22) 0%, rgba(125,211,252,0.12) 42%, rgba(110,231,183,0.08) 68%, transparent 78%)",
-        }}
-      />
+      >
+        <defs>
+          <radialGradient id="cosmicCoreGlow" cx="22%" cy="10%" r="55%">
+            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.42" />
+            <stop offset="22%" stopColor="#A78BFA" stopOpacity="0.34" />
+            <stop offset="52%" stopColor="#6D28D9" stopOpacity="0.18" />
+            <stop offset="100%" stopColor="#04030A" stopOpacity="0" />
+          </radialGradient>
 
-      <div
-        className={`absolute right-[-12%] bottom-[-15%] rounded-full blur-[130px] ${
-          isHero ? "h-[460px] w-[560px] opacity-65" : "h-[380px] w-[460px] opacity-40"
-        }`}
-        style={{
-          background:
-            "radial-gradient(circle at center, rgba(110,231,183,0.16) 0%, rgba(253,230,138,0.09) 45%, transparent 75%)",
-        }}
-      />
+          <radialGradient id="rightArcGlow" cx="88%" cy="46%" r="48%">
+            <stop offset="0%" stopColor="#F5F3FF" stopOpacity="0.35" />
+            <stop offset="28%" stopColor="#8B5CF6" stopOpacity="0.26" />
+            <stop offset="60%" stopColor="#4C1D95" stopOpacity="0.12" />
+            <stop offset="100%" stopColor="#04030A" stopOpacity="0" />
+          </radialGradient>
 
-      <div
-        className="absolute bottom-[10%] left-[-10%] h-[400px] w-[440px] rounded-full opacity-40 blur-[120px]"
-        style={{
-          background:
-            "radial-gradient(circle at center, rgba(196,181,253,0.18) 0%, rgba(244,114,182,0.08) 48%, transparent 75%)",
-        }}
-      />
+          <linearGradient id="plasmaRibbon" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.92" />
+            <stop offset="30%" stopColor="#C4B5FD" stopOpacity="0.82" />
+            <stop offset="65%" stopColor="#7C3AED" stopOpacity="0.52" />
+            <stop offset="100%" stopColor="#4F46E5" stopOpacity="0.05" />
+          </linearGradient>
+
+          <linearGradient id="plasmaRibbonRight" x1="100%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.88" />
+            <stop offset="35%" stopColor="#DDD6FE" stopOpacity="0.72" />
+            <stop offset="70%" stopColor="#7C3AED" stopOpacity="0.35" />
+            <stop offset="100%" stopColor="#04030A" stopOpacity="0" />
+          </linearGradient>
+
+          <filter id="arcBlurWide" x="-30%" y="-30%" width="160%" height="160%">
+            <feGaussianBlur stdDeviation="28" />
+          </filter>
+          <filter id="arcBlurSoft" x="-20%" y="-20%" width="140%" height="140%">
+            <feGaussianBlur stdDeviation="7" />
+          </filter>
+        </defs>
+
+        {/* Deep atmospheric violet blooms */}
+        <rect width="1440" height="900" fill="url(#cosmicCoreGlow)" />
+        <rect width="1440" height="900" fill="url(#rightArcGlow)" />
+
+        {/* Upper-left sweeping luminous orbital arc (glow + crisp plasma core) */}
+        <path
+          d="M -120 190 C 160 175, 420 65, 590 -70"
+          fill="none"
+          stroke="url(#plasmaRibbon)"
+          strokeWidth="56"
+          filter="url(#arcBlurWide)"
+          opacity="0.7"
+        />
+        <path
+          d="M -120 190 C 160 175, 420 65, 590 -70"
+          fill="none"
+          stroke="url(#plasmaRibbon)"
+          strokeWidth="12"
+          filter="url(#arcBlurSoft)"
+          opacity="0.85"
+        />
+        <path
+          d="M -120 190 C 160 175, 420 65, 590 -70"
+          fill="none"
+          stroke="#FFFFFF"
+          strokeWidth="2.5"
+          opacity="0.85"
+        />
+
+        {/* Right sweeping orbital energy arc behind dashboard */}
+        <path
+          d="M 1540 165 C 1320 345, 1180 540, 1265 940"
+          fill="none"
+          stroke="url(#plasmaRibbonRight)"
+          strokeWidth="62"
+          filter="url(#arcBlurWide)"
+          opacity="0.62"
+        />
+        <path
+          d="M 1540 165 C 1320 345, 1180 540, 1265 940"
+          fill="none"
+          stroke="url(#plasmaRibbonRight)"
+          strokeWidth="10"
+          filter="url(#arcBlurSoft)"
+          opacity="0.78"
+        />
+        <path
+          d="M 1540 165 C 1320 345, 1180 540, 1265 940"
+          fill="none"
+          stroke="#F5F3FF"
+          strokeWidth="2"
+          opacity="0.7"
+        />
+
+        {/* Subtle lower emerald-cyan accent aura */}
+        <ellipse
+          cx="220"
+          cy="860"
+          rx="420"
+          ry="210"
+          fill="#4F46E5"
+          opacity="0.12"
+          filter="url(#arcBlurWide)"
+        />
+      </svg>
 
       {/* Interactive Cursor Refraction Spotlight */}
       {!reducedMotion && (
         <div
           className="absolute inset-0 transition-opacity duration-300"
           style={{
-            background: `radial-gradient(620px circle at ${cursor.x}% ${cursor.y}%, rgba(196,181,253,0.085), rgba(125,211,252,0.04) 35%, transparent 65%)`,
+            background: `radial-gradient(640px circle at ${cursor.x}% ${cursor.y}%, rgba(167,139,250,0.11), rgba(99,102,241,0.045) 36%, transparent 66%)`,
           }}
         />
       )}

@@ -13,12 +13,18 @@ from backend.ai.groq_builder import (
     GroqStrategyBuilder,
     StrategySpec,
 )
+from backend.engine.prop_firm import PropFirmConfig
 from backend.services.workbench_service import (
     BacktestRequest,
     IngestRequest,
     WalkForwardRequest,
     WorkbenchService,
 )
+
+
+class PropFirmEvaluateRequest(BaseModel):
+    run_id: str
+    config: PropFirmConfig = Field(default_factory=PropFirmConfig)
 
 
 class DraftStrategyRequest(BaseModel):
@@ -125,13 +131,22 @@ def create_app(
         run_id: str,
         max_bars: int = Query(default=1500, ge=100, le=5000),
         max_equity_points: int = Query(default=1500, ge=100, le=5000),
+        chart_timeframe: str | None = Query(default=None),
     ) -> dict[str, object]:
         try:
             return svc.get_run_detail(
                 run_id=run_id,
                 max_bars=max_bars,
                 max_equity_points=max_equity_points,
+                chart_timeframe=chart_timeframe,
             )
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.post("/api/prop-firm/evaluate")
+    def evaluate_prop_firm(req: PropFirmEvaluateRequest) -> dict[str, object]:
+        try:
+            return svc.evaluate_prop_firm(run_id=req.run_id, cfg=req.config)
         except FileNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 

@@ -1,7 +1,7 @@
 {
-  "lookback_days": 730,
+  "lookback_days": 725,
   "base_timeframe": "5m",
-  "derived_timeframes": ["15m", "1h"],
+  "derived_timeframes": ["15m", "1h", "4h", "1d"],
   "symbols": {
     "XAUUSD": {
       "display_name": "Gold / USD (Spot CFD)",
@@ -40,28 +40,28 @@
       "notes": "24/7 crypto session with no weekend market close."
     },
     "NQ": {
-      "display_name": "Nasdaq-100 E-mini (Index CFD / Futures)",
-      "asset_class": "futures",
-      "massive_ticker": "NQ",
-      "massive_endpoint": "/futures/vX/aggs/{ticker}?resolution=1min",
+      "display_name": "Nasdaq-100 (QQQ Massive Proxy)",
+      "asset_class": "index_proxy",
+      "massive_ticker": "QQQ",
+      "massive_endpoint": "/v2/aggs/ticker/{ticker}/range/5/minute/{from_date}/{to_date}",
       "volume_semantics": "traded_volume",
       "continuous_roll_rule": {
         "cycle_months": ["H", "M", "U", "Z"],
         "roll_trigger": "5_business_days_before_third_friday",
         "price_adjustment": "unadjusted_stitch_with_roll_log",
-        "description": "Quarterly CME IMM contracts (Mar/Jun/Sep/Dec); rolls to next front contract 5 business days prior to 3rd Friday expiry."
+        "description": "CME futures entitlement not on free key; using user-authorized QQQ ETF live proxy (labeled massive_proxy_qqq)."
       },
-      "notes": "CME E-mini Nasdaq-100 futures continuous series; requires Futures entitlement on Massive."
+      "notes": "Live 2-year 5m Massive feed via QQQ ETF proxy (explicitly labeled massive_proxy_qqq)."
     },
     "S&P": {
-      "display_name": "S&P 500 (Index CFD)",
-      "asset_class": "index",
-      "massive_ticker": "I:SPX",
+      "display_name": "S&P 500 (SPY Massive Proxy)",
+      "asset_class": "index_proxy",
+      "massive_ticker": "SPY",
       "massive_fallback_futures": "ES",
-      "massive_endpoint": "/v2/aggs/ticker/{ticker}/range/1/minute/{from_date}/{to_date}",
-      "volume_semantics": "index_no_volume",
+      "massive_endpoint": "/v2/aggs/ticker/{ticker}/range/5/minute/{from_date}/{to_date}",
+      "volume_semantics": "traded_volume",
       "continuous_roll_rule": null,
-      "notes": "Index feed I:SPX carries zero/null volume by exchange convention; ES futures requires Futures plan."
+      "notes": "Live 2-year 5m Massive feed via SPY ETF proxy (I:SPX returns 403 on free tier; explicitly labeled massive_proxy_spy)."
     }
   }
 }

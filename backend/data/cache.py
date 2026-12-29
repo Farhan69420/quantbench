@@ -26,6 +26,8 @@ TIMEFRAME_TO_POLARS_EVERY: dict[str, str] = {
     "5m": "5m",
     "15m": "15m",
     "1h": "1h",
+    "4h": "4h",
+    "1d": "1d",
 }
 
 
@@ -203,11 +205,12 @@ class ParquetBarCache:
         sources = set(meta.get("data_sources_seen", []))
         sources.add(data_source)
         # Never label mixed or synthetic data as purely real
-        effective_source = (
-            "massive_live"
-            if sources == {"massive_live"}
-            else ("synthetic" if sources == {"synthetic"} else "mixed_with_synthetic")
-        )
+        if len(sources) == 1:
+            effective_source = next(iter(sources))
+        elif all(src.startswith("massive_") for src in sources):
+            effective_source = data_source
+        else:
+            effective_source = "mixed_with_synthetic"
         meta.update(
             {
                 "symbol": symbol,
@@ -366,7 +369,11 @@ class ParquetBarCache:
     ) -> IngestSummary:
         """Incrementally fetch missing base bars (1m or 5m), deduplicate into Parquet, and derive higher TFs."""
         if derive_timeframes is None:
-            derive_timeframes = ("15m", "1h") if base_timeframe == "5m" else ("5m", "15m", "1h")
+            derive_timeframes = (
+                ("15m", "1h", "4h", "1d")
+                if base_timeframe == "5m"
+                else ("5m", "15m", "1h", "4h", "1d")
+            )
 
         start_utc = start_utc.astimezone(timezone.utc).replace(second=0, microsecond=0)
         end_utc = end_utc.astimezone(timezone.utc).replace(second=0, microsecond=0)

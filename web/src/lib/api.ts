@@ -3,6 +3,8 @@ import type {
   DraftStrategyResponse,
   ExhaustedQuotaError,
   HealthResponse,
+  PropFirmConfig,
+  PropFirmEvaluationResult,
   RunDetail,
   RunListItem,
   StrategyChatResponse,
@@ -78,8 +80,22 @@ export function fetchRuns(symbol?: string): Promise<{ runs: RunListItem[] }> {
   return apiFetch<{ runs: RunListItem[] }>(`/api/runs${qs}`);
 }
 
-export function fetchRunDetail(runId: string): Promise<RunDetail> {
-  return apiFetch<RunDetail>(`/api/runs/${encodeURIComponent(runId)}`);
+export function fetchRunDetail(
+  runId: string,
+  chartTimeframe?: Timeframe
+): Promise<RunDetail> {
+  const qs = chartTimeframe ? `?chart_timeframe=${encodeURIComponent(chartTimeframe)}` : "";
+  return apiFetch<RunDetail>(`/api/runs/${encodeURIComponent(runId)}${qs}`);
+}
+
+export function evaluatePropFirmApi(
+  runId: string,
+  config: PropFirmConfig
+): Promise<PropFirmEvaluationResult> {
+  return apiFetch<PropFirmEvaluationResult>("/api/prop-firm/evaluate", {
+    method: "POST",
+    body: JSON.stringify({ run_id: runId, config }),
+  });
 }
 
 export interface BacktestPayload {
@@ -89,6 +105,7 @@ export interface BacktestPayload {
   lookback_days: number;
   dry_run: boolean;
   broker_override: {
+    leverage: number;
     spread_bps: number;
     slippage_bps: number;
     commission_per_lot_usd: number;
@@ -96,6 +113,11 @@ export interface BacktestPayload {
     swap_enabled: boolean;
     risk_per_trade_pct: number;
     daily_drawdown_lockout_pct: number;
+    max_overall_drawdown_pct: number | null;
+    trailing_drawdown: boolean;
+    daily_drawdown_basis: "equity" | "balance";
+    max_lot_size: number | null;
+    max_daily_trades: number | null;
     session_filter_enabled: boolean;
   };
 }

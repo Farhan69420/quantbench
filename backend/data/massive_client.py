@@ -48,6 +48,8 @@ TIMEFRAME_TO_MASSIVE_RANGE: dict[str, tuple[int, str]] = {
     "5m": (5, "minute"),
     "15m": (15, "minute"),
     "1h": (1, "hour"),
+    "4h": (4, "hour"),
+    "1d": (1, "day"),
 }
 
 
@@ -506,7 +508,7 @@ class MassiveClient:
         roll_events: list[dict[str, Any]] = []
         warnings: list[str] = []
 
-        if symbol == "NQ":
+        if symbol == "NQ" and sym_src.massive_ticker == "NQ":
             schedule = build_imm_contract_schedule("NQ", start_utc, end_utc)
             frames: list[pl.DataFrame] = []
             for seg in schedule:
@@ -528,6 +530,7 @@ class MassiveClient:
                 if frames
                 else empty_bars_df()
             )
+            source_label = "massive_live"
         else:
             df = self._fetch_live_v2_aggs(
                 ticker=sym_src.massive_ticker,
@@ -538,11 +541,15 @@ class MassiveClient:
                 timeframe=timeframe,
                 page_pause_seconds=page_pause_seconds,
             )
+            if sym_src.asset_class == "index_proxy":
+                source_label = f"massive_proxy_{sym_src.massive_ticker.lower()}"
+            else:
+                source_label = "massive_live"
 
         return FetchResult(
             symbol=symbol,
             df=df,
-            data_source="massive_live",
+            data_source=source_label,
             source_ticker=sym_src.massive_ticker,
             roll_events=roll_events,
             warnings=warnings,

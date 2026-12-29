@@ -124,6 +124,11 @@ def compute_metrics(
     trades: list[TradeRecord],
     daily_lockout_triggers: int,
     is_24_7: bool,
+    *,
+    leverage_used: float = 100.0,
+    peak_margin_used_pct: float = 0.0,
+    overall_drawdown_breached: bool = False,
+    max_daily_loss_pct_observed: float = 0.0,
 ) -> RunMetrics:
     final_equity = (
         float(equity_df["equity"][-1]) if equity_df.height > 0 else float(initial_balance_usd)
@@ -199,6 +204,10 @@ def compute_metrics(
         total_slippage_cost_usd=round(sum(t.slippage_cost_usd for t in trades), 2),
         total_swap_usd=round(sum(t.swap_usd for t in trades), 2),
         daily_lockout_triggers=daily_lockout_triggers,
+        leverage_used=round(leverage_used, 2),
+        peak_margin_used_pct=round(peak_margin_used_pct, 2),
+        overall_drawdown_breached=overall_drawdown_breached,
+        max_daily_loss_pct_observed=round(max_daily_loss_pct_observed, 4),
     )
 
 
@@ -282,6 +291,10 @@ def run_replay(
         trades=broker.trades,
         daily_lockout_triggers=broker.daily_lockout_triggers,
         is_24_7=broker.sym_cfg.is_24_7,
+        leverage_used=broker.leverage,
+        peak_margin_used_pct=broker.peak_margin_used_pct,
+        overall_drawdown_breached=broker.overall_drawdown_breached,
+        max_daily_loss_pct_observed=broker.max_daily_loss_pct_observed,
     )
 
     ts_tag = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")

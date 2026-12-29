@@ -92,6 +92,7 @@ class TradeRecord(BaseModel):
 
 class BrokerOverride(BaseModel):
     initial_balance_usd: float | None = None
+    leverage: float | None = Field(default=None, ge=1.0, le=500.0)
     spread_bps: float | None = None
     slippage_bps: float | None = None
     commission_per_lot_usd: float | None = None
@@ -99,6 +100,11 @@ class BrokerOverride(BaseModel):
     swap_enabled: bool | None = None
     risk_per_trade_pct: float | None = Field(default=None, ge=0.05, le=2.0)
     daily_drawdown_lockout_pct: float | None = Field(default=None, ge=0.5, le=50.0)
+    max_overall_drawdown_pct: float | None = Field(default=None, ge=1.0, le=80.0)
+    trailing_drawdown: bool = False
+    daily_drawdown_basis: Literal["equity", "balance"] = "equity"
+    max_lot_size: float | None = Field(default=None, ge=0.01, le=500.0)
+    max_daily_trades: int | None = Field(default=None, ge=1, le=200)
     session_filter_enabled: bool = True
 
 
@@ -121,6 +127,10 @@ class RunMetrics(BaseModel):
     total_slippage_cost_usd: float
     total_swap_usd: float
     daily_lockout_triggers: int
+    leverage_used: float = 100.0
+    peak_margin_used_pct: float = 0.0
+    overall_drawdown_breached: bool = False
+    max_daily_loss_pct_observed: float = 0.0
 
 
 class WalkForwardFoldResult(BaseModel):

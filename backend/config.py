@@ -8,16 +8,17 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 from pydantic import BaseModel, Field
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 CONFIG_DIR = PROJECT_ROOT / "config"
 DATA_PARQUET_DIR = PROJECT_ROOT / "data" / "parquet"
 RUNS_DIR = PROJECT_ROOT / "runs"
+ENV_FILE = PROJECT_ROOT / ".env"
 
 # Load local .env if present; never log or print secret values.
-load_dotenv(PROJECT_ROOT / ".env", override=False)
+load_dotenv(ENV_FILE, override=False)
 
 
 class ContinuousRollRule(BaseModel):
@@ -50,6 +51,7 @@ class BrokerSymbolConfig(BaseModel):
     tick_size: float
     lot_step: float
     min_lot: float
+    leverage: float = 100.0
     quote_currency: str = "USD"
     spread_bps: float = 1.5
     slippage_bps: float = 0.25
@@ -98,20 +100,31 @@ class RuntimeSettings(BaseModel):
         return bool(self.groq_api_key.strip())
 
 
+def _env_or_dotenv(name: str, default: str = "") -> str:
+    """Read env var first, then fall back to live .env file so pasted keys work without restarting."""
+    env_val = os.environ.get(name, "").strip()
+    if env_val:
+        return env_val
+    if ENV_FILE.exists():
+        file_vals = dotenv_values(ENV_FILE)
+        val = str(file_vals.get(name) or "").strip()
+        if val:
+            return val
+    return default
+
+
 def get_settings() -> RuntimeSettings:
     return RuntimeSettings(
-        massive_api_key=os.environ.get("MASSIVE_API_KEY", "").strip(),
-        massive_base_url=os.environ.get("MASSIVE_BASE_URL", "https://api.massive.com").rstrip("/"),
-        groq_api_key=os.environ.get("GROQ_API_KEY", "").strip(),
-        groq_base_url=os.environ.get(
+        massive_api_key=_env_or_dotenv("MASSIVE_API_KEY", ""),
+        massive_base_url=_env_or_dotenv("MASSIVE_BASE_URL", "https://api.massive.com").rstrip("/"),
+        groq_api_key=_env_or_dotenv("GROQ_API_KEY", ""),
+        groq_base_url=_env_or_dotenv(
             "GROQ_BASE_URL", "https://api.groq.com/openai/v1"
         ).rstrip("/"),
-        groq_default_model=os.environ.get(
-            "GROQ_DEFAULT_MODEL", "openai/gpt-oss-120b"
-        ).strip()
+        groq_default_model=_env_or_dotenv("GROQ_DEFAULT_MODEL", "openai/gpt-oss-120b")
         or "openai/gpt-oss-120b",
-        api_host=os.environ.get("QUANT_API_HOST", "127.0.0.1"),
-        api_port=int(os.environ.get("QUANT_API_PORT", "8000")),
+        api_host=_env_or_dotenv("QUANT_API_HOST", "127.0.0.1"),
+        api_port=int(_env_or_dotenv("QUANT_API_PORT", "8000")),
     )
 
 

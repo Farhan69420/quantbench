@@ -6,7 +6,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from backend.ai.ollama_builder import OllamaStrategyBuilder, StrategySpec
+from backend.ai.ollama_builder import ChatTurn, OllamaStrategyBuilder, StrategySpec
 from backend.services.workbench_service import (
     BacktestRequest,
     IngestRequest,
@@ -23,6 +23,12 @@ class DraftStrategyRequest(BaseModel):
 class RegisterStrategyRequest(BaseModel):
     spec: StrategySpec
     python_code: str = Field(..., min_length=20)
+
+
+class StrategyChatRequest(BaseModel):
+    messages: list[ChatTurn] = Field(..., min_length=1, max_length=20)
+    context: dict[str, object] = Field(default_factory=dict)
+    model: str | None = None
 
 
 def create_app(service: WorkbenchService | None = None) -> FastAPI:
@@ -129,6 +135,15 @@ def create_app(service: WorkbenchService | None = None) -> FastAPI:
             return ai_builder.register_strategy(spec=req.spec, python_code=req.python_code)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/ai/chat")
+    def chat_strategy(req: StrategyChatRequest) -> dict[str, object]:
+        result = ai_builder.chat_assistant(
+            messages=req.messages,
+            context=req.context,
+            model=req.model,
+        )
+        return result.model_dump()
 
     return app
 

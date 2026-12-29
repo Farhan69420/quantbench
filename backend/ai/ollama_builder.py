@@ -142,6 +142,19 @@ class DraftStrategyResponse(BaseModel):
     )
 
 
+class ChatTurn(BaseModel):
+    role: str = Field(..., pattern="^(user|assistant)$")
+    content: str = Field(..., min_length=1, max_length=4000)
+
+
+class StrategyChatResponse(BaseModel):
+    ok: bool
+    reply: str | None = None
+    error: str | None = None
+    model: str
+    ollama_host: str
+
+
 class OllamaOfflineError(RuntimeError):
     """Raised when the local Ollama server is unreachable or returns an error."""
 
@@ -525,3 +538,63 @@ class OllamaStrategyBuilder:
             "spec_path": str(spec_path),
             "spec": spec.model_dump(),
         }
+
+    def chat_assistant(
+        self,
+        messages: list[ChatTurn],
+        context: dict[str, Any] | None = None,
+        model: str | None = None,
+    ) -> StrategyChatResponse:
+        """Conversational quant strategy assistant backed by local Ollama."""
+        active_model = (model or self.settings.ollama_model).strip()
+        ctx_summary = json.dumps(context or {}, default=str)
+        sys_msg = (
+            "You are QuantBench AI, an embedded local quantitative CFD strategy copilot. "
+            "Help the user brainstorm, debug, and refine no-lookahead trading strategies for "
+            "XAUUSD, GBPJPY, USDCHF, NQ, S&P, and BTCUSD. Be concise, practical, and specific "
+            "about entry rules, protective stop-loss placement, take-profit R-multiples, session "
+            "filters, and CFD spread/commission impact. Never recommend removing stop-losses or "
+            "adding lookahead bias. Current workbench context: " + ctx_summary
+        )
+        ollama_messages = [{"role": "system", "content": sys_msg}] + [
+            {"role": m.role, "content": m.content} for m in messages[-12:]
+        ]
+        url = f"{self.settings.ollama_host}/api/chat"
+        payload = {
+            "model": active_model,
+            "stream": False,
+            "options": {"temperature": 0.35},
+            "messages": ollama_messages,
+        }
+        try:
+            if self._http_client is not None:
+                resp = self._http_client.post(url, json=payload)
+            else:
+                with httpx.Client(timeout=120.0) as client:
+                    resp = client.post(url, json=payload)
+            resp.raise_for_status()
+            data = resp.json()
+            reply = str(data.get("message", {}).get("content") or data.get("response") or "").strip()
+            if not reply:
+                return StrategyChatResponse(
+                    ok=False,
+                    error="Ollama returned an empty chat reply.",
+                    model=active_model,
+                    ollama_host=self.settings.ollama_host,
+                )
+            return StrategyChatResponse(
+                ok=True,
+                reply=reply,
+                model=active_model,
+                ollama_host=self.settings.ollama_host,
+            )
+        except httpx.HTTPError as exc:
+            return StrategyChatResponse(
+                ok=False,
+                error=(
+                    f"Ollama is offline or model '{active_model}' is unavailable at "
+                    f"{self.settings.ollama_host}: {exc}"
+                ),
+                model=active_model,
+                ollama_host=self.settings.ollama_host,
+            )

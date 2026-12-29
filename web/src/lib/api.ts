@@ -3,6 +3,7 @@ import type {
   HealthResponse,
   RunDetail,
   RunListItem,
+  StrategyChatResponse,
   StrategySpec,
   Timeframe,
   WorkbenchConfig,
@@ -117,5 +118,16 @@ export function registerStrategyApi(
   return apiFetch<{ registered: boolean; name: string }>("/api/ai/register", {
     method: "POST",
     body: JSON.stringify({ spec, python_code: pythonCode }),
+  });
+}
+
+export function chatStrategyApi(
+  messages: Array<{ role: "user" | "assistant"; content: string }>,
+  context: Record<string, unknown>,
+  model?: string
+): Promise<StrategyChatResponse> {
+  return apiFetch<StrategyChatResponse>("/api/ai/chat", {
+    method: "POST",
+    body: JSON.stringify({ messages, context, model: model || null }),
   });
 }

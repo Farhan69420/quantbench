@@ -9,6 +9,7 @@ import httpx
 import pytest
 
 from backend.ai.ollama_builder import (
+    ChatTurn,
     OllamaStrategyBuilder,
     StrategySpec,
     validate_strategy_ast,
@@ -186,3 +187,16 @@ def test_ollama_offline_returns_clear_error() -> None:
     assert res.ok is False
     assert res.ready_to_register is False
     assert res.error is not None and "offline or unreachable" in res.error
+
+
+def test_ollama_chat_assistant_success() -> None:
+    client = _mock_ollama_client({"message": {"content": "Tighten stop to 1.2x ATR on XAUUSD 15m."}})
+    builder = OllamaStrategyBuilder(http_client=client)
+    res = builder.chat_assistant(
+        messages=[ChatTurn(role="user", content="How can I cut drawdown on gold?")],
+        context={"symbol": "XAUUSD", "timeframe": "15m", "max_drawdown_pct": 7.5},
+        model="llama2:7b-chat",
+    )
+    assert res.ok is True
+    assert res.reply is not None and "ATR" in res.reply
+    assert res.model == "llama2:7b-chat"

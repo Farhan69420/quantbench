@@ -233,3 +233,11 @@ export interface DraftStrategyResponse {
   ready_to_register: boolean;
   sandbox_notice: string;
 }
+
+export interface StrategyChatResponse {
+  ok: boolean;
+  reply: string | null;
+  error: string | null;
+  model: string;
+  ollama_host: string;
+}

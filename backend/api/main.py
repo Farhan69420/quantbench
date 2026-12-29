@@ -129,9 +129,10 @@ def create_app(
     @app.get("/api/runs/{run_id}")
     def get_run(
         run_id: str,
-        max_bars: int = Query(default=1500, ge=100, le=5000),
-        max_equity_points: int = Query(default=1500, ge=100, le=5000),
+        max_bars: int = Query(default=15000, ge=100, le=25000),
+        max_equity_points: int = Query(default=4000, ge=100, le=10000),
         chart_timeframe: str | None = Query(default=None),
+        full_history: bool = Query(default=False),
     ) -> dict[str, object]:
         try:
             return svc.get_run_detail(
@@ -139,6 +140,7 @@ def create_app(
                 max_bars=max_bars,
                 max_equity_points=max_equity_points,
                 chart_timeframe=chart_timeframe,
+                full_history=full_history,
             )
         except FileNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc

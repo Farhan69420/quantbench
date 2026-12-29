@@ -29,6 +29,8 @@ interface WorkbenchChartsProps {
   symbol: string;
   timeframe: Timeframe;
   onChangeTimeframe: (tf: Timeframe) => void;
+  fullHistory: boolean;
+  onToggleFullHistory: (full: boolean) => void;
   switchingTimeframe?: boolean;
   bars: BarPoint[];
   barsDownsampled: boolean;
@@ -36,6 +38,18 @@ interface WorkbenchChartsProps {
   equityCurve: EquityPoint[];
   trades: TradeRow[];
   dataSource: string;
+}
+
+function formatDateSpan(bars: BarPoint[]): string | null {
+  const first = bars[0];
+  const last = bars[bars.length - 1];
+  if (!first || !last) return null;
+  const fmt = new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+  return `${fmt.format(new Date(first.time * 1000))} – ${fmt.format(new Date(last.time * 1000))}`;
 }
 
 function snapToNearestBarTime(targetUnix: number, barTimes: number[]): number | null {
@@ -66,6 +80,8 @@ export default function WorkbenchCharts({
   symbol,
   timeframe,
   onChangeTimeframe,
+  fullHistory,
+  onToggleFullHistory,
   switchingTimeframe = false,
   bars,
   barsDownsampled,
@@ -77,6 +93,7 @@ export default function WorkbenchCharts({
   const priceRef = useRef<HTMLDivElement | null>(null);
   const equityRef = useRef<HTMLDivElement | null>(null);
   const ddRef = useRef<HTMLDivElement | null>(null);
+  const priceChartRef = useRef<IChartApi | null>(null);
 
   useEffect(() => {
     const priceEl = priceRef.current;
@@ -107,6 +124,8 @@ export default function WorkbenchCharts({
         borderColor: "rgba(255, 255, 255, 0.08)",
         timeVisible: timeframe !== "1d",
         secondsVisible: false,
+        fixLeftEdge: true,
+        fixRightEdge: true,
       },
     };
 
@@ -116,6 +135,7 @@ export default function WorkbenchCharts({
       width: priceEl.clientWidth,
       height: 520,
     });
+    priceChartRef.current = priceChart;
 
     const equityChart = createChart(equityEl, {
       ...baseChartOptions,
@@ -271,12 +291,14 @@ export default function WorkbenchCharts({
     observer.observe(priceEl);
 
     return () => {
+      priceChartRef.current = null;
       observer.disconnect();
       unsubs.forEach((fn) => fn());
       charts.forEach((c) => c.remove());
     };
   }, [bars, equityCurve, trades, timeframe]);
 
+  const dateSpan = formatDateSpan(bars);
   const sourceLabel =
     dataSource === "massive_live"
       ? "Massive Live"
@@ -303,15 +325,51 @@ export default function WorkbenchCharts({
             >
               {sourceLabel}
             </span>
-            {barsDownsampled && (
-              <span className="rounded-full border border-violet-300/30 bg-violet-400/12 px-2.5 py-0.5 font-mono text-[10px] text-violet-200">
-                {originalBarCount.toLocaleString()} &rarr; {bars.length.toLocaleString()} bars
+            {dateSpan && (
+              <span className="rounded-full border border-white/12 bg-white/[0.04] px-2.5 py-0.5 font-mono text-[10px] text-zinc-200">
+                {dateSpan}
               </span>
             )}
+            <span className="rounded-full border border-violet-300/30 bg-violet-400/12 px-2.5 py-0.5 font-mono text-[10px] text-violet-200">
+              {barsDownsampled
+                ? `${originalBarCount.toLocaleString()} → ${bars.length.toLocaleString()} bars`
+                : `${bars.length.toLocaleString()} native bars`}
+            </span>
           </div>
 
-          {/* Interactive 5-Timeframe Switcher right on the Chart Header */}
-          <div className="flex flex-wrap items-center gap-3">
+          {/* Interactive 5-Timeframe Switcher + Full 2Y / Fit Controls right on the Chart Header */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div
+              role="group"
+              aria-label="Chart range mode"
+              className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-black/50 p-1"
+            >
+              <button
+                type="button"
+                disabled={switchingTimeframe}
+                onClick={() => onToggleFullHistory(true)}
+                className={`rounded-full px-2.5 py-1 font-mono text-[10px] font-semibold transition ${
+                  fullHistory
+                    ? "bg-violet-500/80 text-white shadow-[0_0_14px_rgba(139,92,246,0.45)]"
+                    : "text-zinc-400 hover:text-white"
+                }`}
+              >
+                Full 2Y
+              </button>
+              <button
+                type="button"
+                disabled={switchingTimeframe}
+                onClick={() => onToggleFullHistory(false)}
+                className={`rounded-full px-2.5 py-1 font-mono text-[10px] font-semibold transition ${
+                  !fullHistory
+                    ? "bg-violet-500/80 text-white shadow-[0_0_14px_rgba(139,92,246,0.45)]"
+                    : "text-zinc-400 hover:text-white"
+                }`}
+              >
+                Run Span
+              </button>
+            </div>
+
             <div
               role="group"
               aria-label="Chart timeframe selector"
@@ -334,7 +392,15 @@ export default function WorkbenchCharts({
               ))}
             </div>
 
-            <div className="hidden items-center gap-3 font-mono text-[11px] text-zinc-400 sm:flex">
+            <button
+              type="button"
+              onClick={() => priceChartRef.current?.timeScale().fitContent()}
+              className="rounded-full border border-white/12 bg-white/[0.04] px-2.5 py-1 font-mono text-[10px] text-zinc-300 transition hover:border-violet-300/45 hover:text-white"
+            >
+              Fit All
+            </button>
+
+            <div className="hidden items-center gap-3 font-mono text-[11px] text-zinc-400 xl:flex">
               <span className="flex items-center gap-1.5">
                 <span className="h-2 w-2 rounded-full bg-emerald-300" /> Long
               </span>

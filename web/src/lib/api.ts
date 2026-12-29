@@ -82,9 +82,17 @@ export function fetchRuns(symbol?: string): Promise<{ runs: RunListItem[] }> {
 
 export function fetchRunDetail(
   runId: string,
-  chartTimeframe?: Timeframe
+  chartTimeframe?: Timeframe,
+  fullHistory: boolean = true
 ): Promise<RunDetail> {
-  const qs = chartTimeframe ? `?chart_timeframe=${encodeURIComponent(chartTimeframe)}` : "";
+  const params = new URLSearchParams();
+  if (chartTimeframe) {
+    params.set("chart_timeframe", chartTimeframe);
+  }
+  if (fullHistory) {
+    params.set("full_history", "true");
+  }
+  const qs = params.toString() ? `?${params.toString()}` : "";
   return apiFetch<RunDetail>(`/api/runs/${encodeURIComponent(runId)}${qs}`);
 }
 

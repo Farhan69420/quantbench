@@ -41,7 +41,7 @@ class BacktestRequest(BaseModel):
     timeframe: str = "15m"
     strategy_name: str = "ema_crossover"
     strategy_params: dict[str, Any] = Field(default_factory=dict)
-    lookback_days: int = Field(default=60, ge=2, le=1825)
+    lookback_days: int = Field(default=725, ge=2, le=1825)
     start_utc: str | None = None
     end_utc: str | None = None
     dry_run: bool = True
@@ -411,9 +411,10 @@ class WorkbenchService:
     def get_run_detail(
         self,
         run_id: str,
-        max_bars: int = 1500,
-        max_equity_points: int = 1500,
+        max_bars: int = 15000,
+        max_equity_points: int = 4000,
         chart_timeframe: str | None = None,
+        full_history: bool = False,
     ) -> dict[str, Any]:
         run_dir = self.runs_dir / run_id
         meta_file = run_dir / "metadata.json"
@@ -443,8 +444,8 @@ class WorkbenchService:
 
         # Load market bars at requested chart_timeframe (5m/15m/1h/4h/1d) or the run's native timeframe
         active_tf = chart_timeframe or meta["timeframe"]
-        start_dt = datetime.fromisoformat(meta["start_utc"])
-        end_dt = datetime.fromisoformat(meta["end_utc"])
+        start_dt = None if full_history else datetime.fromisoformat(meta["start_utc"])
+        end_dt = None if full_history else datetime.fromisoformat(meta["end_utc"])
         bars_df = self.cache.load_bars(meta["symbol"], active_tf, start_dt, end_dt)
         if bars_df.height == 0 and active_tf in ("15m", "1h", "4h", "1d"):
             base_df = self.cache.load_bars(meta["symbol"], "5m", start_dt, end_dt)

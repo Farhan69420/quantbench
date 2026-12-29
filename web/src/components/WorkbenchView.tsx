@@ -69,13 +69,14 @@ export default function WorkbenchView() {
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [runDetail, setRunDetail] = useState<RunDetail | null>(null);
 
-  // Market & Strategy Controls (5m base -> 15m -> 1h -> 4h -> 1d; live Massive default)
+  // Market & Strategy Controls (5m base -> 15m -> 1h -> 4h -> 1d; full 2-year live Massive default)
   const [symbol, setSymbol] = useState<string>("XAUUSD");
   const [timeframe, setTimeframe] = useState<Timeframe>("5m");
   const [chartTimeframe, setChartTimeframe] = useState<Timeframe>("5m");
+  const [chartFullHistory, setChartFullHistory] = useState<boolean>(true);
   const [switchingChartTf, setSwitchingChartTf] = useState<boolean>(false);
   const [strategyName, setStrategyName] = useState<string>("ema_crossover");
-  const [lookbackDays, setLookbackDays] = useState<number>(90);
+  const [lookbackDays, setLookbackDays] = useState<number>(725);
   const [dryRun, setDryRun] = useState<boolean>(false);
 
   // CFD Broker Cost, Leverage & Institutional Risk Parameters
@@ -125,26 +126,30 @@ export default function WorkbenchView() {
     }
   }, [searchParams]);
 
-  const loadRunDetail = useCallback(async (runId: string, requestedChartTf?: Timeframe) => {
-    if (requestedChartTf) {
-      setSwitchingChartTf(true);
-    } else {
-      setDetailLoading(true);
-    }
-    setErrorMsg(null);
-    try {
-      const detail = await fetchRunDetail(runId, requestedChartTf);
-      setRunDetail(detail);
-      setSelectedRunId(runId);
-      const activeTf = (detail.chart_timeframe || detail.metadata.timeframe) as Timeframe;
-      setChartTimeframe(activeTf);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to load run details.");
-    } finally {
-      setDetailLoading(false);
-      setSwitchingChartTf(false);
-    }
-  }, []);
+  const loadRunDetail = useCallback(
+    async (runId: string, requestedChartTf?: Timeframe, fullHist?: boolean) => {
+      const useFullHistory = fullHist ?? chartFullHistory;
+      if (requestedChartTf || fullHist !== undefined) {
+        setSwitchingChartTf(true);
+      } else {
+        setDetailLoading(true);
+      }
+      setErrorMsg(null);
+      try {
+        const detail = await fetchRunDetail(runId, requestedChartTf, useFullHistory);
+        setRunDetail(detail);
+        setSelectedRunId(runId);
+        const activeTf = (detail.chart_timeframe || detail.metadata.timeframe) as Timeframe;
+        setChartTimeframe(activeTf);
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : "Failed to load run details.");
+      } finally {
+        setDetailLoading(false);
+        setSwitchingChartTf(false);
+      }
+    },
+    [chartFullHistory]
+  );
 
   const refreshInitial = useCallback(async () => {
     setBootLoading(true);
@@ -161,9 +166,11 @@ export default function WorkbenchView() {
       setRuns(runList.runs);
       setAiModels(modelsRes.models);
       setDryRun(!hlth.massive_key_configured);
-      const firstRun = runList.runs[0];
+      // Prefer the newest live Massive run over older synthetic test runs
+      const firstRun =
+        runList.runs.find((r) => r.data_source.startsWith("massive_")) ?? runList.runs[0];
       if (firstRun) {
-        await loadRunDetail(firstRun.run_id);
+        await loadRunDetail(firstRun.run_id, undefined, true);
       }
     } catch (err) {
       setErrorMsg(
@@ -290,7 +297,14 @@ export default function WorkbenchView() {
     setChartTimeframe(nextTf);
     setTimeframe(nextTf);
     if (selectedRunId) {
-      void loadRunDetail(selectedRunId, nextTf);
+      void loadRunDetail(selectedRunId, nextTf, chartFullHistory);
+    }
+  };
+
+  const handleToggleChartFullHistory = (nextFull: boolean) => {
+    setChartFullHistory(nextFull);
+    if (selectedRunId) {
+      void loadRunDetail(selectedRunId, chartTimeframe, nextFull);
     }
   };
 
@@ -474,10 +488,11 @@ export default function WorkbenchView() {
                     onChange={(e) => setLookbackDays(Number(e.target.value))}
                     className="w-full rounded-2xl border border-white/10 bg-black/45 px-3 py-2 font-mono text-xs text-zinc-100 outline-none focus:border-violet-300/50"
                   >
-                    <option value={30} className="bg-[#0D0A18]">30 Days</option>
-                    <option value={90} className="bg-[#0D0A18]">90 Days</option>
+                    <option value={725} className="bg-[#0D0A18]">2Y Full (725d)</option>
+                    <option value={365} className="bg-[#0D0A18]">1 Year (365d)</option>
                     <option value={180} className="bg-[#0D0A18]">180 Days</option>
-                    <option value={725} className="bg-[#0D0A18]">2Y (725d)</option>
+                    <option value={90} className="bg-[#0D0A18]">90 Days</option>
+                    <option value={30} className="bg-[#0D0A18]">30 Days</option>
                   </select>
                 </div>
 
@@ -992,6 +1007,8 @@ export default function WorkbenchView() {
                 symbol={runDetail.metadata.symbol}
                 timeframe={chartTimeframe}
                 onChangeTimeframe={handleChartTimeframeSwitch}
+                fullHistory={chartFullHistory}
+                onToggleFullHistory={handleToggleChartFullHistory}
                 switchingTimeframe={switchingChartTf}
                 bars={runDetail.bars}
                 barsDownsampled={runDetail.bars_downsampled}

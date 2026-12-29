@@ -898,12 +898,12 @@ export default function WorkbenchCharts({
             <div
               ref={priceRef}
               style={{ minHeight: `${chartPixelHeight}px` }}
-              className="w-full"
+              className="relative z-0 w-full"
             />
 
-            {/* Interactive SVG Drawing Layer */}
+            {/* Interactive SVG Drawing Layer (z-20 sits cleanly above Lightweight Charts z-1/z-2 canvases) */}
             <svg
-              className={`absolute inset-0 h-full w-full ${
+              className={`absolute inset-0 z-20 h-full w-full ${
                 activeTool !== "cursor" || dragHandle
                   ? "pointer-events-auto cursor-crosshair"
                   : "pointer-events-none"

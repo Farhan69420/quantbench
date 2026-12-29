@@ -1,0 +1,121 @@
+import type {
+  DraftStrategyResponse,
+  HealthResponse,
+  RunDetail,
+  RunListItem,
+  StrategySpec,
+  Timeframe,
+  WorkbenchConfig,
+} from "./types";
+
+const API_BASE =
+  process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") || "http://127.0.0.1:8000";
+
+async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...(init?.headers ?? {}),
+    },
+    cache: "no-store",
+  });
+
+  if (!res.ok) {
+    let detail = `Request failed (${res.status})`;
+    try {
+      const body = (await res.json()) as { detail?: string };
+      if (body.detail) detail = body.detail;
+    } catch {
+      // ignore non-json error body
+    }
+    throw new Error(detail);
+  }
+  return (await res.json()) as T;
+}
+
+export function fetchHealth(): Promise<HealthResponse> {
+  return apiFetch<HealthResponse>("/api/health");
+}
+
+export function fetchConfig(): Promise<WorkbenchConfig> {
+  return apiFetch<WorkbenchConfig>("/api/config");
+}
+
+export function fetchRuns(symbol?: string): Promise<{ runs: RunListItem[] }> {
+  const qs = symbol ? `?symbol=${encodeURIComponent(symbol)}` : "";
+  return apiFetch<{ runs: RunListItem[] }>(`/api/runs${qs}`);
+}
+
+export function fetchRunDetail(runId: string): Promise<RunDetail> {
+  return apiFetch<RunDetail>(`/api/runs/${encodeURIComponent(runId)}`);
+}
+
+export interface BacktestPayload {
+  symbol: string;
+  timeframe: Timeframe;
+  strategy_name: string;
+  lookback_days: number;
+  dry_run: boolean;
+  broker_override: {
+    spread_bps: number;
+    slippage_bps: number;
+    commission_per_lot_usd: number;
+    commission_bps: number;
+    swap_enabled: boolean;
+    risk_per_trade_pct: number;
+    daily_drawdown_lockout_pct: number;
+    session_filter_enabled: boolean;
+  };
+}
+
+export function runBacktestApi(
+  payload: BacktestPayload
+): Promise<{ run_id: string }> {
+  return apiFetch<{ run_id: string }>("/api/backtest", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export interface WalkForwardPayload {
+  symbol: string;
+  timeframe: Timeframe;
+  strategy_name: string;
+  lookback_days: number;
+  train_days: number;
+  test_days: number;
+  step_days: number;
+  embargo_days: number;
+  dry_run: boolean;
+  broker_override: BacktestPayload["broker_override"];
+}
+
+export function runWalkForwardApi(
+  payload: WalkForwardPayload
+): Promise<{ run_id: string }> {
+  return apiFetch<{ run_id: string }>("/api/walk-forward", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function draftStrategyApi(
+  prompt: string,
+  model?: string
+): Promise<DraftStrategyResponse> {
+  return apiFetch<DraftStrategyResponse>("/api/ai/draft", {
+    method: "POST",
+    body: JSON.stringify({ prompt, model: model || null }),
+  });
+}
+
+export function registerStrategyApi(
+  spec: StrategySpec,
+  pythonCode: string
+): Promise<{ registered: boolean; name: string }> {
+  return apiFetch<{ registered: boolean; name: string }>("/api/ai/register", {
+    method: "POST",
+    body: JSON.stringify({ spec, python_code: pythonCode }),
+  });
+}

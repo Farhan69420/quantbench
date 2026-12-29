@@ -1,0 +1,368 @@
+"""Tests for Groq AI strategy builder: header tracking, short 429 retry, daily 429 failover, AST, smoke."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.ai.groq_builder import (
+    AllModelsExhaustedError,
+    ChatTurn,
+    GROQ_MODEL_IDS,
+    GroqStrategyBuilder,
+    StrategySpec,
+    parse_reset_duration_seconds,
+    validate_strategy_ast,
+)
+from backend.api.main import create_app
+from backend.config import RuntimeSettings
+from backend.services.workbench_service import WorkbenchService
+
+VALID_STRATEGY_CODE = '''
+from typing import Any, Sequence
+from backend.engine.models import Bar, OpenPosition, Signal
+from backend.strategies.base import BaseStrategy
+
+
+class MomentumBreakoutStrategy(BaseStrategy):
+    name = "momentum_breakout"
+    description = "Simple N-bar breakout strategy with fixed risk stop."
+    default_params = {"lookback": 10, "rr": 2.0}
+
+    def __init__(self, params: dict[str, Any] | None = None) -> None:
+        super().__init__(params)
+
+    def on_bar(
+        self,
+        index: int,
+        bar: Bar,
+        history: Sequence[Bar],
+        position: OpenPosition | None,
+        context: dict[str, Any],
+    ) -> Signal | None:
+        lb = int(self.params["lookback"])
+        if index < lb or position is not None:
+            return None
+        prev_window = history[index - lb : index]
+        hi = max(b.high for b in prev_window)
+        lo = min(b.low for b in prev_window)
+        rng = hi - lo
+        if rng <= 0:
+            return None
+        if bar.close > hi:
+            return Signal(
+                side="long",
+                stop_loss=lo,
+                take_profit=bar.close + float(self.params["rr"]) * rng,
+                reason="breakout_high",
+            )
+        return None
+'''
+
+VALID_SPEC_DICT = {
+    "name": "momentum_breakout",
+    "description": "Simple N-bar breakout strategy with fixed risk stop.",
+    "indicators": ["Donchian High/Low"],
+    "entry_rules": ["Close above 10-bar high"],
+    "exit_rules": ["Stop at 10-bar low or 2R target"],
+    "default_params": {"lookback": 10, "rr": 2.0},
+    "risk_notes": "Protective stop-loss placed at 10-bar low.",
+}
+
+
+def _groq_ok_response(
+    content: str,
+    *,
+    rem_req: str = "94",
+    rem_tok: str = "185000",
+    rst_req: str = "2h10m0s",
+    rst_tok: str = "42s",
+) -> httpx.Response:
+    return httpx.Response(
+        status_code=200,
+        headers={
+            "x-ratelimit-remaining-requests": rem_req,
+            "x-ratelimit-remaining-tokens": rem_tok,
+            "x-ratelimit-reset-requests": rst_req,
+            "x-ratelimit-reset-tokens": rst_tok,
+        },
+        json={"choices": [{"message": {"role": "assistant", "content": content}}]},
+    )
+
+
+def _test_settings() -> RuntimeSettings:
+    return RuntimeSettings(
+        groq_api_key="gsk_test_mock_key_never_real",
+        groq_base_url="https://api.groq.com/openai/v1",
+        groq_default_model="openai/gpt-oss-120b",
+    )
+
+
+def test_parse_reset_duration_seconds() -> None:
+    assert parse_reset_duration_seconds("45.5s") == pytest.approx(45.5)
+    assert parse_reset_duration_seconds("2h15m30s") == pytest.approx(2 * 3600 + 15 * 60 + 30)
+    assert parse_reset_duration_seconds("500ms") == pytest.approx(0.5)
+    assert parse_reset_duration_seconds("12") == pytest.approx(12.0)
+
+
+def test_successful_draft_parses_headers_avoids_unsupported_params_and_runs_smoke(
+    tmp_path: Path,
+) -> None:
+    seen_payloads: list[dict[str, Any]] = []
+    content = json.dumps({"spec": VALID_SPEC_DICT, "python_code": VALID_STRATEGY_CODE})
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        seen_payloads.append(body)
+        return _groq_ok_response(content, rem_req="94", rem_tok="190000")
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    builder = GroqStrategyBuilder(
+        settings=_test_settings(),
+        http_client=client,
+        generated_dir=tmp_path / "generated",
+        sleep_fn=lambda _: None,
+    )
+    res = builder.draft_strategy("Build a 10-bar high breakout strategy for XAUUSD")
+
+    assert res.ok is True
+    assert res.ready_to_register is True
+    assert res.model_used == "openai/gpt-oss-120b"
+    assert res.fallback_triggered is False
+    assert res.strategy_spec is not None and res.strategy_spec.name == "momentum_breakout"
+    assert res.ast_validation is not None and res.ast_validation.valid is True
+    assert res.smoke_test is not None and res.smoke_test.passed is True
+
+    # Verify Groq headers tracked accurately
+    active_rl = res.rate_limits["active_model"]
+    assert active_rl["remaining_requests"] == 94
+    assert active_rl["remaining_tokens"] == 190000
+    assert active_rl["exhausted"] is False
+
+    # Verify unsupported Groq parameters were NOT sent
+    assert len(seen_payloads) == 1
+    sent = seen_payloads[0]
+    assert sent["n"] == 1
+    for forbidden in ("logprobs", "logit_bias", "top_logprobs"):
+        assert forbidden not in sent
+    for msg in sent["messages"]:
+        assert "name" not in msg
+
+    # Must NOT auto-register until explicitly approved
+    assert not (tmp_path / "generated" / "momentum_breakout.py").exists()
+    reg = builder.register_strategy(res.strategy_spec, res.python_code or "")
+    assert reg["registered"] is True
+    assert (tmp_path / "generated" / "momentum_breakout.py").exists()
+
+
+def test_short_429_retries_once_on_same_model_without_fallback(tmp_path: Path) -> None:
+    calls: list[str] = []
+    slept: list[float] = []
+    content = json.dumps({"spec": VALID_SPEC_DICT, "python_code": VALID_STRATEGY_CODE})
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        model = body["model"]
+        calls.append(model)
+        if len(calls) == 1:
+            return httpx.Response(
+                status_code=429,
+                headers={
+                    "retry-after": "3",
+                    "x-ratelimit-remaining-requests": "88",
+                    "x-ratelimit-remaining-tokens": "500",
+                    "x-ratelimit-reset-tokens": "3s",
+                },
+                json={"error": {"message": "Rate limit reached for tokens per minute (TPM)."}},
+            )
+        return _groq_ok_response(content, rem_req="87", rem_tok="180000")
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    builder = GroqStrategyBuilder(
+        settings=_test_settings(),
+        http_client=client,
+        generated_dir=tmp_path / "generated",
+        sleep_fn=lambda s: slept.append(s),
+    )
+
+    res = builder.draft_strategy("Build a 10-bar breakout strategy")
+    assert res.ok is True
+    assert calls == ["openai/gpt-oss-120b", "openai/gpt-oss-120b"]
+    assert slept == [3.0]
+    assert res.model_used == "openai/gpt-oss-120b"
+    assert res.fallback_triggered is False
+    assert res.rate_limits["active_model"]["remaining_requests"] == 87
+
+
+def test_daily_429_falls_back_across_three_model_pool(tmp_path: Path) -> None:
+    calls: list[str] = []
+    slept: list[float] = []
+    content = json.dumps({"spec": VALID_SPEC_DICT, "python_code": VALID_STRATEGY_CODE})
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        model = body["model"]
+        calls.append(model)
+        if model == "openai/gpt-oss-120b":
+            return httpx.Response(
+                status_code=429,
+                headers={
+                    "retry-after": "7200",
+                    "x-ratelimit-remaining-requests": "0",
+                    "x-ratelimit-reset-requests": "2h0m0s",
+                },
+                json={"error": {"message": "Rate limit reached for requests per day (RPD)."}},
+            )
+        if model == "qwen/qwen3.8-27b":
+            return httpx.Response(
+                status_code=429,
+                headers={
+                    "retry-after": "3600",
+                    "x-ratelimit-remaining-requests": "0",
+                    "x-ratelimit-reset-requests": "1h0m0s",
+                },
+                json={"error": {"message": "Daily token cap (TPD) exceeded."}},
+            )
+        return _groq_ok_response(content, rem_req="99", rem_tok="195000")
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    builder = GroqStrategyBuilder(
+        settings=_test_settings(),
+        http_client=client,
+        generated_dir=tmp_path / "generated",
+        sleep_fn=lambda s: slept.append(s),
+    )
+
+    res = builder.draft_strategy("Build a 10-bar breakout strategy")
+    assert res.ok is True
+    assert calls == list(GROQ_MODEL_IDS)
+    assert slept == []  # Daily 429 must NOT sleep; should immediately fail over
+    assert res.model_used == "openai/gpt-oss-20b"
+    assert res.fallback_triggered is True
+    assert builder.tracker.is_exhausted("openai/gpt-oss-120b") is True
+    assert builder.tracker.is_exhausted("qwen/qwen3.8-27b") is True
+    assert builder.tracker.is_exhausted("openai/gpt-oss-20b") is False
+
+
+def test_all_models_exhausted_returns_http_429_json_via_fastapi(tmp_path: Path) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            status_code=429,
+            headers={
+                "retry-after": "1800",
+                "x-ratelimit-remaining-requests": "0",
+                "x-ratelimit-reset-requests": "30m0s",
+            },
+            json={"error": {"message": "Daily request limit (RPD) reached."}},
+        )
+
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+    builder = GroqStrategyBuilder(
+        settings=_test_settings(),
+        http_client=http_client,
+        generated_dir=tmp_path / "generated",
+        sleep_fn=lambda _: None,
+    )
+    svc = WorkbenchService(cache_dir=tmp_path / "parquet", runs_dir=tmp_path / "runs")
+    app = create_app(service=svc, ai_builder=builder)
+    client = TestClient(app)
+
+    resp = client.post(
+        "/api/ai/draft",
+        json={"prompt": "Build an EMA breakout strategy for gold", "auto_fallback": True},
+    )
+    assert resp.status_code == 429
+    body = resp.json()
+    assert body["code"] == "ALL_MODELS_EXHAUSTED"
+    assert "daily" in body["detail"].lower()
+    assert body["earliest_reset_utc"] is not None
+
+    # GET /api/ai/models reflects all 3 exhausted
+    models_resp = client.get("/api/ai/models")
+    assert models_resp.status_code == 200
+    assert all(m["exhausted"] is True for m in models_resp.json()["models"])
+
+    # Direct exception check on chat assistant too
+    with pytest.raises(AllModelsExhaustedError):
+        builder.chat_assistant(messages=[ChatTurn(role="user", content="Help with risk sizing")])
+
+
+@pytest.mark.parametrize(
+    "label,malicious_code",
+    [
+        (
+            "subprocess_import",
+            "import subprocess\nfrom backend.strategies.base import BaseStrategy\n"
+            "class Bad(BaseStrategy):\n    name='bad_strat'\n    def on_bar(self,i,b,h,p,c):\n        subprocess.run(['echo','hi'])\n        return None\n",
+        ),
+        (
+            "file_open_write",
+            "from backend.strategies.base import BaseStrategy\n"
+            "class Bad(BaseStrategy):\n    name='bad_strat'\n    def on_bar(self,i,b,h,p,c):\n        open('pwned.txt','w').write('x')\n        return None\n",
+        ),
+        (
+            "eval_call",
+            "from backend.strategies.base import BaseStrategy\n"
+            "class Bad(BaseStrategy):\n    name='bad_strat'\n    def on_bar(self,i,b,h,p,c):\n        eval('1+1')\n        return None\n",
+        ),
+        (
+            "network_httpx_import",
+            "import httpx\nfrom backend.strategies.base import BaseStrategy\n"
+            "class Bad(BaseStrategy):\n    name='bad_strat'\n    def on_bar(self,i,b,h,p,c):\n        return None\n",
+        ),
+        (
+            "dunder_mro_escape",
+            "from backend.strategies.base import BaseStrategy\n"
+            "class Bad(BaseStrategy):\n    name='bad_strat'\n    def on_bar(self,i,b,h,p,c):\n        _ = ().__class__.__bases__[0].__subclasses__()\n        return None\n",
+        ),
+    ],
+)
+def test_malicious_code_rejected_by_ast_allowlist(label: str, malicious_code: str) -> None:
+    report = validate_strategy_ast(malicious_code, expected_name="bad_strat")
+    assert report.valid is False, f"Expected AST validator to reject {label}"
+    assert len(report.errors) >= 1
+
+
+def test_chat_assistant_tracks_headers_and_returns_reply() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return _groq_ok_response("Use a 1.5x ATR stop on XAUUSD 15m.", rem_req="91")
+
+    builder = GroqStrategyBuilder(
+        settings=_test_settings(),
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    res = builder.chat_assistant(
+        messages=[ChatTurn(role="user", content="How should I size stops on gold?")],
+        context={"symbol": "XAUUSD", "timeframe": "15m"},
+    )
+    assert res.ok is True
+    assert res.reply is not None and "ATR" in res.reply
+    assert res.model_used == "openai/gpt-oss-120b"
+    assert res.rate_limits["active_model"]["remaining_requests"] == 91
+
+
+def test_invalid_schema_rejected() -> None:
+    bad_payload = json.dumps(
+        {
+            "spec": {"name": "Invalid Name!", "description": "bad", "entry_rules": [], "exit_rules": []},
+            "python_code": VALID_STRATEGY_CODE,
+        }
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return _groq_ok_response(bad_payload)
+
+    builder = GroqStrategyBuilder(
+        settings=_test_settings(),
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    res = builder.draft_strategy("Make a strategy")
+    assert res.ok is False
+    assert res.error is not None and "Schema validation failed" in res.error
+    with pytest.raises(ValueError):
+        builder.register_strategy(StrategySpec.model_validate(VALID_SPEC_DICT), "import os\n")

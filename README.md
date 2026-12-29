@@ -4,7 +4,7 @@ A roboquant.dev-style local quant testing workbench in a monorepo:
 - **Backend / Engine:** Python 3.11+, FastAPI, DuckDB, Polars, Parquet, pytest
 - **Frontend:** Next.js 15 (App Router), strict TypeScript, Tailwind CSS v4, Framer Motion, Lucide Icons, TradingView Lightweight Charts v5
 - **CLI / MCP:** Shared service layer exposed via Typer CLI and official MCP Python SDK (`stdio`)
-- **AI Strategy Builder:** Local Ollama integration (`qwen2.5-coder:7b` / `llama3.1:8b`) with AST import allowlist and isolated subprocess pytest smoke checks
+- **AI Strategy Builder:** Groq free-tier OpenAI-compatible API (`openai/gpt-oss-120b` → `qwen/qwen3.8-27b` → `openai/gpt-oss-20b`) with live rate-limit tracking, automatic 429 retry/failover, AST import allowlist, and isolated subprocess pytest smoke checks
 
 ## CFD Universe
 `XAUUSD`, `GBPJPY`, `USDCHF`, `NQ`, `S&P`, `BTCUSD` — 2-year lookback window, timezone-aware UTC `1m` Parquet storage under `data/parquet/{symbol}/{timeframe}/` with local `5m`, `15m`, and `1h` derivation (zero fabricated gap bars).
@@ -66,11 +66,12 @@ npm.cmd run build
 - **Walk-forward validation:** 12-month train / 3-month test / 3-month step (4 folds on 2 years) with overlapping-trade purging, 1-day default embargo, and separate out-of-sample reporting.
 - **Run reproducibility:** Every run persists `metadata.json` (git SHA, data SHA-256 hash, config, seed, data source), `equity.parquet`, `trades.parquet`, and `metrics.json` under `runs/{run_id}/`.
 
-## Security Notice — Local Ollama Strategy Builder
+## Security Notice — Groq AI Strategy Builder
+- Uses Groq's OpenAI-compatible `/chat/completions` API with a 3-model free-tier pool (`openai/gpt-oss-120b`, `qwen/qwen3.8-27b`, `openai/gpt-oss-20b`), automatic short-429 retry, and automatic daily-429 failover.
 - Generated strategy code is parsed and validated against a strict AST import allowlist (`math`, `statistics`, `datetime`, `zoneinfo`, `dataclasses`, `typing`, `backend.strategies.base`, `backend.engine.models`) and blocks `eval`, `exec`, `open`, dunder attribute access, file I/O, network calls, and subprocess execution.
 - Smoke checks run in a separate process with a timeout and a scrubbed environment containing no secrets.
-- **Important limitation:** AST inspection and scrubbed subprocess execution are **not a full OS/container sandbox**. Always review generated code in the drawer before clicking **Approve & Register**.
-- When local Ollama is offline, drafting returns a clear error while the rest of the workbench continues functioning normally.
+- **Important limitation:** AST inspection and scrubbed subprocess execution are **not a full OS/container sandbox**. Always review generated code before clicking **Approve & Add** or **Add & Run Backtest**.
+- Without `GROQ_API_KEY` (or when all 3 models hit their daily cap), the AI builder surfaces a clean notice while backtesting, walk-forward validation, and charts continue functioning normally.
 
 ## Known Limitations
 - Without `MASSIVE_API_KEY`, ingestion and coverage probing run in deterministic synthetic dry-run mode and explicitly label datasets as `synthetic` in metadata and UI badges.

@@ -18,6 +18,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import {
+  fetchAiModels,
   fetchConfig,
   fetchHealth,
   fetchRunDetail,
@@ -26,13 +27,14 @@ import {
   runWalkForwardApi,
 } from "@/lib/api";
 import type {
+  GroqModelStatus,
   HealthResponse,
   RunDetail,
   RunListItem,
   Timeframe,
   WorkbenchConfig,
 } from "@/lib/types";
-import OllamaStrategyStudio from "./OllamaStrategyStudio";
+import GroqStrategyStudio from "./GroqStrategyStudio";
 import WorkbenchCharts from "./WorkbenchCharts";
 
 const SYMBOLS = ["XAUUSD", "GBPJPY", "USDCHF", "NQ", "S&P", "BTCUSD"] as const;
@@ -50,6 +52,7 @@ export default function WorkbenchView() {
   const searchParams = useSearchParams();
   const [config, setConfig] = useState<WorkbenchConfig | null>(null);
   const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [aiModels, setAiModels] = useState<GroqModelStatus[]>([]);
   const [runs, setRuns] = useState<RunListItem[]>([]);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [runDetail, setRunDetail] = useState<RunDetail | null>(null);
@@ -81,14 +84,14 @@ export default function WorkbenchView() {
 
   const focusInlineBuilder = () => {
     setAiBuilderExpanded(true);
-    const el = document.getElementById("ollama-strategy-builder");
+    const el = document.getElementById("ai-strategy-builder");
     if (el) {
       el.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   };
 
   useEffect(() => {
-    if (searchParams.get("drawer") === "ollama") {
+    if (searchParams.get("studio") === "ai" || searchParams.get("drawer") === "ollama") {
       setAiBuilderExpanded(true);
     }
   }, [searchParams]);
@@ -111,14 +114,16 @@ export default function WorkbenchView() {
     setBootLoading(true);
     setErrorMsg(null);
     try {
-      const [cfg, hlth, runList] = await Promise.all([
+      const [cfg, hlth, runList, modelsRes] = await Promise.all([
         fetchConfig(),
         fetchHealth(),
         fetchRuns(),
+        fetchAiModels(),
       ]);
       setConfig(cfg);
       setHealth(hlth);
       setRuns(runList.runs);
+      setAiModels(modelsRes.models);
       const firstRun = runList.runs[0];
       if (firstRun) {
         await loadRunDetail(firstRun.run_id);
@@ -284,14 +289,12 @@ export default function WorkbenchView() {
               <div className="hidden items-center gap-2 rounded-full border border-white/10 bg-white/[0.02] px-3 py-1 font-mono text-[11px] text-zinc-400 md:inline-flex">
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${
-                    health.ollama_connected ? "bg-emerald-400" : "bg-amber-400"
+                    health.groq_configured ? "bg-emerald-400" : "bg-amber-400"
                   }`}
                 />
                 <span>
                   Engine Ready &bull;{" "}
-                  {health.ollama_connected
-                    ? `Ollama (${health.ollama_models[0] || health.ollama_model})`
-                    : "Ollama Offline"}
+                  {health.groq_configured ? "Groq API Ready" : "Groq Key Needed"}
                 </span>
               </div>
             )}
@@ -302,7 +305,7 @@ export default function WorkbenchView() {
               className="inline-flex items-center gap-2 rounded-lg border border-indigo-400/45 bg-indigo-500/15 px-3.5 py-1.5 text-xs font-semibold text-indigo-200 transition hover:border-indigo-400/70 hover:bg-indigo-500/25 hover:text-white"
             >
               <Bot className="h-3.5 w-3.5 text-indigo-400" />
-              <span>AI Strategy Builder</span>
+              <span>Draft Strategy</span>
             </button>
           </div>
         </div>
@@ -423,7 +426,7 @@ export default function WorkbenchView() {
                     ]
                   ).map((s) => (
                     <option key={s.name} value={s.name}>
-                      {s.name} {s.source === "ollama_generated" ? "(Ollama)" : ""}
+                      {s.name} {s.source === "ollama_generated" ? "(AI)" : ""}
                     </option>
                   ))}
                 </select>
@@ -650,11 +653,12 @@ export default function WorkbenchView() {
 
         {/* Main Dashboard Canvas */}
         <main className="min-w-0 space-y-4 lg:col-span-9">
-          {/* Embedded Inline Ollama Strategy Builder directly on the Dashboard Page */}
-          <OllamaStrategyStudio
-            ollamaConnected={Boolean(health?.ollama_connected)}
-            defaultModel={health?.ollama_model || "qwen2.5-coder:7b"}
-            installedModels={health?.ollama_models || []}
+          {/* Embedded Inline Groq AI Strategy Builder directly on the Dashboard Page */}
+          <GroqStrategyStudio
+            groqConfigured={Boolean(health?.groq_configured)}
+            defaultModel={health?.groq_default_model || "openai/gpt-oss-120b"}
+            models={aiModels}
+            onModelsUpdated={setAiModels}
             context={studioContext}
             onRegistered={handleStrategyRegistered}
             expanded={aiBuilderExpanded}

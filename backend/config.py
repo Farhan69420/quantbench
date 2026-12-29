@@ -83,8 +83,9 @@ class BrokerFileConfig(BaseModel):
 class RuntimeSettings(BaseModel):
     massive_api_key: str = ""
     massive_base_url: str = "https://api.massive.com"
-    ollama_host: str = "http://localhost:11434"
-    ollama_model: str = "qwen2.5-coder:7b"
+    groq_api_key: str = ""
+    groq_base_url: str = "https://api.groq.com/openai/v1"
+    groq_default_model: str = "openai/gpt-oss-120b"
     api_host: str = "127.0.0.1"
     api_port: int = 8000
 
@@ -92,13 +93,23 @@ class RuntimeSettings(BaseModel):
     def has_massive_key(self) -> bool:
         return bool(self.massive_api_key.strip())
 
+    @property
+    def has_groq_key(self) -> bool:
+        return bool(self.groq_api_key.strip())
+
 
 def get_settings() -> RuntimeSettings:
     return RuntimeSettings(
         massive_api_key=os.environ.get("MASSIVE_API_KEY", "").strip(),
         massive_base_url=os.environ.get("MASSIVE_BASE_URL", "https://api.massive.com").rstrip("/"),
-        ollama_host=os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/"),
-        ollama_model=os.environ.get("OLLAMA_MODEL", "qwen2.5-coder:7b").strip() or "qwen2.5-coder:7b",
+        groq_api_key=os.environ.get("GROQ_API_KEY", "").strip(),
+        groq_base_url=os.environ.get(
+            "GROQ_BASE_URL", "https://api.groq.com/openai/v1"
+        ).rstrip("/"),
+        groq_default_model=os.environ.get(
+            "GROQ_DEFAULT_MODEL", "openai/gpt-oss-120b"
+        ).strip()
+        or "openai/gpt-oss-120b",
         api_host=os.environ.get("QUANT_API_HOST", "127.0.0.1"),
         api_port=int(os.environ.get("QUANT_API_PORT", "8000")),
     )

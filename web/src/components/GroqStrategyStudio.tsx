@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   AlertTriangle,
+  ArrowRightLeft,
   Bot,
   CheckCircle2,
   ChevronDown,
@@ -19,9 +20,19 @@ import {
   Sparkles,
   Trash2,
   Wand2,
+  Zap,
 } from "lucide-react";
-import { chatStrategyApi, draftStrategyApi, registerStrategyApi } from "@/lib/api";
-import type { DraftStrategyResponse, RunDetail } from "@/lib/types";
+import {
+  ApiRateLimitError,
+  chatStrategyApi,
+  draftStrategyApi,
+  registerStrategyApi,
+} from "@/lib/api";
+import type {
+  DraftStrategyResponse,
+  GroqModelStatus,
+  RunDetail,
+} from "@/lib/types";
 
 type StudioMode = "draft" | "chat";
 
@@ -31,6 +42,9 @@ interface StudioMessage {
   mode: StudioMode;
   text: string;
   timestamp: string;
+  modelUsed?: string;
+  fallbackTriggered?: boolean;
+  fallbackReason?: string | null;
   draft?: DraftStrategyResponse;
   error?: string | null;
   registeredName?: string | null;
@@ -47,54 +61,108 @@ export interface StudioWorkbenchContext {
   activeRun: RunDetail | null;
 }
 
-interface OllamaStrategyStudioProps {
-  ollamaConnected: boolean;
+interface GroqStrategyStudioProps {
+  groqConfigured: boolean;
   defaultModel: string;
-  installedModels: string[];
+  models: GroqModelStatus[];
+  onModelsUpdated: (models: GroqModelStatus[]) => void;
   context: StudioWorkbenchContext;
   onRegistered: (strategyName: string, runImmediately?: boolean) => Promise<void> | void;
   expanded: boolean;
   onToggleExpanded: () => void;
 }
 
+const DEFAULT_FALLBACK_MODELS: GroqModelStatus[] = [
+  {
+    model_id: "openai/gpt-oss-120b",
+    label: "GPT-OSS 120B",
+    tier_role: "Primary • Strongest reasoning",
+    rpm_limit: 10,
+    rpd_limit: 100,
+    tpm_limit: 8000,
+    tpd_limit: 200000,
+    remaining_requests: null,
+    remaining_tokens: null,
+    reset_requests: null,
+    reset_tokens: null,
+    exhausted: false,
+    reset_at_utc: null,
+    last_error: null,
+    last_updated_utc: null,
+  },
+  {
+    model_id: "qwen/qwen3.8-27b",
+    label: "Qwen 3.8 27B",
+    tier_role: "Coding & structured JSON",
+    rpm_limit: 10,
+    rpd_limit: 100,
+    tpm_limit: 8000,
+    tpd_limit: 200000,
+    remaining_requests: null,
+    remaining_tokens: null,
+    reset_requests: null,
+    reset_tokens: null,
+    exhausted: false,
+    reset_at_utc: null,
+    last_error: null,
+    last_updated_utc: null,
+  },
+  {
+    model_id: "openai/gpt-oss-20b",
+    label: "GPT-OSS 20B",
+    tier_role: "Fast fallback",
+    rpm_limit: 10,
+    rpd_limit: 100,
+    tpm_limit: 8000,
+    tpd_limit: 200000,
+    remaining_requests: null,
+    remaining_tokens: null,
+    reset_requests: null,
+    reset_tokens: null,
+    exhausted: false,
+    reset_at_utc: null,
+    last_error: null,
+    last_updated_utc: null,
+  },
+];
+
 function nowHHMM(): string {
-  const d = new Date();
-  return d.toTimeString().slice(0, 5);
+  return new Date().toTimeString().slice(0, 5);
 }
 
-export default function OllamaStrategyStudio({
-  ollamaConnected,
+export default function GroqStrategyStudio({
+  groqConfigured,
   defaultModel,
-  installedModels,
+  models,
+  onModelsUpdated,
   context,
   onRegistered,
   expanded,
   onToggleExpanded,
-}: OllamaStrategyStudioProps) {
+}: GroqStrategyStudioProps) {
   const reducedMotion = Boolean(useReducedMotion());
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
-  const modelChoices = useMemo(() => {
-    const set = new Set<string>();
-    for (const m of installedModels) {
-      if (m.trim()) set.add(m.trim());
-    }
-    if (defaultModel.trim()) set.add(defaultModel.trim());
-    return Array.from(set);
-  }, [installedModels, defaultModel]);
+  const modelPool = models.length > 0 ? models : DEFAULT_FALLBACK_MODELS;
 
-  const preferredInitialModel = useMemo(() => {
-    if (installedModels.includes(defaultModel)) return defaultModel;
-    if (installedModels.length > 0 && installedModels[0]) return installedModels[0];
-    return defaultModel || "qwen2.5-coder:7b";
-  }, [installedModels, defaultModel]);
-
-  const [selectedModel, setSelectedModel] = useState<string>(preferredInitialModel);
+  const [selectedModel, setSelectedModel] = useState<string>(
+    defaultModel || "openai/gpt-oss-120b"
+  );
+  const [autoFallback, setAutoFallback] = useState<boolean>(true);
   const [mode, setMode] = useState<StudioMode>("draft");
   const [input, setInput] = useState<string>("");
   const [busy, setBusy] = useState<boolean>(false);
   const [registeringId, setRegisteringId] = useState<string | null>(null);
   const [expandedCodeIds, setExpandedCodeIds] = useState<Record<string, boolean>>({});
+  const [lastModelUsed, setLastModelUsed] = useState<string>(
+    defaultModel || "openai/gpt-oss-120b"
+  );
+  const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
+  const [exhaustedBanner, setExhaustedBanner] = useState<{
+    detail: string;
+    earliestResetUtc: string | null;
+  } | null>(null);
+
   const [messages, setMessages] = useState<StudioMessage[]>([
     {
       id: "welcome",
@@ -102,18 +170,9 @@ export default function OllamaStrategyStudio({
       mode: "chat",
       timestamp: nowHHMM(),
       text:
-        "Connected directly to your strategy builder and active chart. Use Draft Strategy to generate an AST-verified Python strategy and run it on your chart in one click, or switch to Ask / Refine to iterate on rules and drawdown.",
+        "Connected to Groq's free-tier 3-model pool (gpt-oss-120b, qwen3.8-27b, gpt-oss-20b) with automatic 429 failover. Use Draft Strategy to generate an AST-verified Python strategy and run it on your chart in one click, or Ask / Refine to iterate on rules and metrics.",
     },
   ]);
-
-  useEffect(() => {
-    setSelectedModel((prev) => {
-      if (installedModels.length > 0 && !installedModels.includes(prev) && prev === defaultModel) {
-        return installedModels[0] ?? prev;
-      }
-      return prev;
-    });
-  }, [installedModels, defaultModel]);
 
   useEffect(() => {
     const el = scrollContainerRef.current;
@@ -121,6 +180,19 @@ export default function OllamaStrategyStudio({
       el.scrollTop = el.scrollHeight;
     }
   }, [messages, busy]);
+
+  const activeQuotaModel = useMemo(() => {
+    return (
+      modelPool.find((m) => m.model_id === lastModelUsed) ??
+      modelPool.find((m) => m.model_id === selectedModel) ??
+      modelPool[0]
+    );
+  }, [modelPool, lastModelUsed, selectedModel]);
+
+  const allExhausted = useMemo(
+    () => modelPool.length > 0 && modelPool.every((m) => m.exhausted),
+    [modelPool]
+  );
 
   const buildContextPayload = (): Record<string, unknown> => ({
     symbol: context.symbol,
@@ -159,6 +231,8 @@ export default function OllamaStrategyStudio({
     setMessages(nextHistory);
     setInput("");
     setBusy(true);
+    setFallbackNotice(null);
+    setExhaustedBanner(null);
 
     try {
       if (activeMode === "draft") {
@@ -166,7 +240,16 @@ export default function OllamaStrategyStudio({
           `Target symbol: ${context.symbol} (${context.timeframe}), ` +
           `spread ${context.spreadBps} bps, risk ${context.riskPerTradePct}% per trade.\n` +
           `User request: ${trimmed}`;
-        const res = await draftStrategyApi(contextualPrompt, selectedModel);
+        const res = await draftStrategyApi(contextualPrompt, selectedModel, autoFallback);
+
+        setLastModelUsed(res.model_used);
+        if (res.rate_limits?.models?.length) {
+          onModelsUpdated(res.rate_limits.models);
+        }
+        if (res.fallback_triggered) {
+          setFallbackNotice(`Rate limit hit — switched to ${res.model_used}`);
+        }
+
         setMessages((prev) => [
           ...prev,
           {
@@ -174,8 +257,11 @@ export default function OllamaStrategyStudio({
             role: "assistant",
             mode: "draft",
             timestamp: nowHHMM(),
+            modelUsed: res.model_used,
+            fallbackTriggered: res.fallback_triggered,
+            fallbackReason: res.fallback_reason,
             text: res.ok
-              ? `Drafted and verified "${res.spec?.name ?? "strategy"}". Inspect the rules and Python code below, then click Approve & Add or Add & Backtest.`
+              ? `Drafted and verified "${res.strategy_spec?.name ?? "strategy"}" using ${res.model_used}. Inspect the rules and Python code below, then click Approve & Add or Add & Run Backtest.`
               : res.error || "Strategy draft failed validation.",
             draft: res,
             error: res.ok ? null : res.error,
@@ -186,7 +272,21 @@ export default function OllamaStrategyStudio({
           .filter((m) => m.id !== "welcome" && !m.error)
           .slice(-10)
           .map((m) => ({ role: m.role, content: m.text }));
-        const res = await chatStrategyApi(apiMessages, buildContextPayload(), selectedModel);
+        const res = await chatStrategyApi(
+          apiMessages,
+          buildContextPayload(),
+          selectedModel,
+          autoFallback
+        );
+
+        setLastModelUsed(res.model_used);
+        if (res.rate_limits?.models?.length) {
+          onModelsUpdated(res.rate_limits.models);
+        }
+        if (res.fallback_triggered) {
+          setFallbackNotice(`Rate limit hit — switched to ${res.model_used}`);
+        }
+
         setMessages((prev) => [
           ...prev,
           {
@@ -194,25 +294,50 @@ export default function OllamaStrategyStudio({
             role: "assistant",
             mode: "chat",
             timestamp: nowHHMM(),
+            modelUsed: res.model_used,
+            fallbackTriggered: res.fallback_triggered,
+            fallbackReason: res.fallback_reason,
             text: res.ok
               ? res.reply || "No response received."
-              : res.error || "Unable to reach Ollama.",
+              : res.error || "Unable to reach Groq API.",
             error: res.ok ? null : res.error,
           },
         ]);
       }
     } catch (err) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `err-${Date.now()}`,
-          role: "assistant",
-          mode: activeMode,
-          timestamp: nowHHMM(),
-          text: err instanceof Error ? err.message : "Request to local Ollama failed.",
-          error: err instanceof Error ? err.message : "Request failed",
-        },
-      ]);
+      if (err instanceof ApiRateLimitError) {
+        if (err.payload.rate_limits?.models?.length) {
+          onModelsUpdated(err.payload.rate_limits.models);
+        }
+        setExhaustedBanner({
+          detail: err.payload.detail,
+          earliestResetUtc: err.payload.earliest_reset_utc,
+        });
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `cap-${Date.now()}`,
+            role: "assistant",
+            mode: activeMode,
+            timestamp: nowHHMM(),
+            text: err.payload.detail,
+            error: err.payload.detail,
+          },
+        ]);
+      } else {
+        const msg = err instanceof Error ? err.message : "Groq API request failed.";
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `err-${Date.now()}`,
+            role: "assistant",
+            mode: activeMode,
+            timestamp: nowHHMM(),
+            text: msg,
+            error: msg,
+          },
+        ]);
+      }
     } finally {
       setBusy(false);
     }
@@ -228,15 +353,16 @@ export default function OllamaStrategyStudio({
     draft: DraftStrategyResponse,
     runImmediately: boolean
   ) => {
-    if (!draft.spec || !draft.python_code || !draft.ready_to_register) return;
+    if (!draft.strategy_spec || !draft.python_code || !draft.ready_to_register) return;
     setRegisteringId(msgId);
     try {
-      const reg = await registerStrategyApi(draft.spec, draft.python_code);
+      const reg = await registerStrategyApi(draft.strategy_spec, draft.python_code);
       setMessages((prev) =>
         prev.map((m) => (m.id === msgId ? { ...m, registeredName: reg.name } : m))
       );
       await onRegistered(reg.name, runImmediately);
     } catch (err) {
+      const msg = err instanceof Error ? err.message : "Strategy registration failed.";
       setMessages((prev) => [
         ...prev,
         {
@@ -244,8 +370,8 @@ export default function OllamaStrategyStudio({
           role: "assistant",
           mode: "draft",
           timestamp: nowHHMM(),
-          text: err instanceof Error ? err.message : "Strategy registration failed.",
-          error: err instanceof Error ? err.message : "Registration failed",
+          text: msg,
+          error: msg,
         },
       ]);
     } finally {
@@ -276,44 +402,64 @@ export default function OllamaStrategyStudio({
     },
   ];
 
+  const remainingDailyText =
+    activeQuotaModel?.remaining_requests !== null &&
+    activeQuotaModel?.remaining_requests !== undefined
+      ? `${activeQuotaModel.remaining_requests}/${activeQuotaModel.rpd_limit} left today`
+      : `${activeQuotaModel?.rpd_limit ?? 100}/100 RPD cap`;
+
   return (
     <section
-      id="ollama-strategy-builder"
-      aria-label="Ollama AI Strategy Builder"
+      id="ai-strategy-builder"
+      aria-label="Groq AI Strategy Builder"
       className="relative min-w-0 overflow-hidden rounded-2xl border border-indigo-500/25 bg-[#0F0F15] shadow-[0_0_40px_rgba(99,102,241,0.08)]"
     >
-      {/* Top Emerald/Indigo Gradient Accent */}
+      {/* Top Gradient Accent */}
       <div className="h-[2px] w-full bg-gradient-to-r from-emerald-500 via-indigo-500 to-emerald-400/50" />
 
       {/* Integrated Top Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/8 bg-gradient-to-r from-indigo-500/[0.08] via-transparent to-emerald-500/[0.05] px-4 py-3">
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-indigo-400/35 bg-indigo-500/15 text-indigo-300 shadow-[0_0_20px_rgba(99,102,241,0.2)]">
-            <Bot className="h-4.5 w-4.5" />
+            <Bot className="h-4 w-4" />
             <span
               className={`absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#0F0F15] ${
-                ollamaConnected ? "bg-emerald-400" : "bg-amber-400"
+                allExhausted
+                  ? "bg-rose-400"
+                  : groqConfigured
+                  ? "bg-emerald-400"
+                  : "bg-amber-400"
               }`}
             />
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-sm font-semibold tracking-tight text-white">
-                Ollama AI Strategy Builder
+                Draft Strategy (Groq AI)
               </h2>
-              <span className="rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-300">
-                {context.symbol} &bull; {context.timeframe} &bull; {context.strategyName}
+              {/* Live model_used + remaining daily requests badge */}
+              <span
+                data-testid="groq-quota-badge"
+                className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[10px] text-emerald-300"
+              >
+                <Zap className="h-2.5 w-2.5" />
+                <span>
+                  {lastModelUsed} &bull; {remainingDailyText}
+                </span>
+              </span>
+              <span className="rounded-full border border-white/10 bg-white/[0.03] px-2 py-0.5 font-mono text-[10px] text-zinc-400">
+                {context.symbol} &bull; {context.timeframe}
               </span>
             </div>
             <p className="mt-0.5 font-mono text-[11px] text-zinc-400">
-              {ollamaConnected
-                ? "Local Ollama Connected • AST Allowlist + Isolated Pytest Verified"
-                : "Local Ollama Offline • Start ollama serve to draft strategies"}
+              {groqConfigured
+                ? "Groq Free-Tier Pool • AST Allowlist + Isolated Pytest Verified"
+                : "Set GROQ_API_KEY in .env to enable AI drafting (backtesting works offline)"}
             </p>
           </div>
         </div>
 
-        {/* Right Controls: Mode Toggle + Model Selector + Clear + Collapse */}
+        {/* Right Controls: Mode Toggle + 3-Model Selector + Auto-Fallback + Clear + Collapse */}
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex rounded-xl border border-white/8 bg-[#09090B] p-0.5 font-mono text-[11px]">
             <button
@@ -343,21 +489,39 @@ export default function OllamaStrategyStudio({
           </div>
 
           <select
-            aria-label="Select local Ollama model"
+            aria-label="Select Groq model"
             value={selectedModel}
             onChange={(e) => setSelectedModel(e.target.value)}
             className="rounded-lg border border-white/10 bg-[#09090B] px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 outline-none focus:border-indigo-400/60"
           >
-            {modelChoices.map((m) => (
-              <option key={m} value={m}>
-                {m} {installedModels.includes(m) ? "• Ready" : "• Pull"}
-              </option>
-            ))}
+            {modelPool.map((m) => {
+              const quotaTag = m.exhausted
+                ? "Exhausted"
+                : m.remaining_requests !== null
+                ? `${m.remaining_requests}/${m.rpd_limit} left`
+                : m.tier_role;
+              return (
+                <option key={m.model_id} value={m.model_id}>
+                  {m.model_id} ({quotaTag})
+                </option>
+              );
+            })}
           </select>
+
+          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/8 bg-[#09090B] px-2.5 py-1.5 font-mono text-[10px] text-zinc-300">
+            <input
+              type="checkbox"
+              checked={autoFallback}
+              onChange={(e) => setAutoFallback(e.target.checked)}
+              className="h-3 w-3 accent-emerald-500"
+            />
+            <span>Auto-fallback on limit</span>
+          </label>
 
           <button
             type="button"
-            onClick={() =>
+            onClick={() => {
+              setFallbackNotice(null);
               setMessages([
                 {
                   id: "welcome",
@@ -365,10 +529,10 @@ export default function OllamaStrategyStudio({
                   mode: "chat",
                   timestamp: nowHHMM(),
                   text:
-                    "Conversation cleared. Use Draft Strategy to build & verify a new Python strategy, or Ask / Refine to discuss indicators and active run metrics.",
+                    "Conversation cleared. Choose any of the 3 Groq models above to draft an AST-verified strategy or refine your active backtest.",
                 },
-              ])
-            }
+              ]);
+            }}
             title="Clear chat"
             className="rounded-lg border border-white/8 p-1.5 text-zinc-500 transition hover:bg-white/5 hover:text-zinc-200"
           >
@@ -378,7 +542,7 @@ export default function OllamaStrategyStudio({
           <button
             type="button"
             onClick={onToggleExpanded}
-            aria-label={expanded ? "Collapse AI Strategy Builder" : "Expand AI Strategy Builder"}
+            aria-label={expanded ? "Minimize AI Strategy Builder" : "Expand AI Strategy Builder"}
             className="inline-flex items-center gap-1 rounded-lg border border-white/8 bg-white/[0.02] px-2 py-1.5 font-mono text-[11px] text-zinc-400 transition hover:bg-white/5 hover:text-white"
           >
             {expanded ? (
@@ -396,16 +560,45 @@ export default function OllamaStrategyStudio({
         </div>
       </div>
 
-      {/* Collapsible Body right inside the Dashboard */}
+      {/* Collapsible Inline Dashboard Body */}
       {expanded && (
         <div>
-          {!ollamaConnected && (
+          {/* Missing GROQ_API_KEY Notice */}
+          {!groqConfigured && (
             <div className="mx-4 mt-3 flex items-start gap-2 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
               <span>
-                Local Ollama is unreachable. Run <code className="font-mono">ollama serve</code> to
-                enable drafting and chat; backtesting and charts continue normally offline.
+                Add your free-tier <code className="font-mono">GROQ_API_KEY</code> to{" "}
+                <code className="font-mono">.env</code> and restart uvicorn to enable AI strategy
+                drafting. Backtesting, walk-forward, and charts continue normally.
               </span>
+            </div>
+          )}
+
+          {/* Subtle Fallback Notice */}
+          {fallbackNotice && (
+            <div className="mx-4 mt-3 flex items-center gap-2 rounded-xl border border-indigo-400/30 bg-indigo-500/12 px-3.5 py-2 font-mono text-xs text-indigo-200">
+              <ArrowRightLeft className="h-3.5 w-3.5 shrink-0 text-indigo-300" />
+              <span>{fallbackNotice}</span>
+            </div>
+          )}
+
+          {/* Clean Non-Crashing All-Models-Exhausted Banner */}
+          {(exhaustedBanner || allExhausted) && (
+            <div className="mx-4 mt-3 flex items-start gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+              <div>
+                <div className="font-semibold text-rose-300">
+                  All 3 Groq Free-Tier Models Reached Daily Cap
+                </div>
+                <p className="mt-0.5 text-rose-200/85">
+                  {exhaustedBanner?.detail ||
+                    "Every model in the free-tier pool is temporarily exhausted."}
+                  {exhaustedBanner?.earliestResetUtc
+                    ? ` Earliest reset (UTC): ${exhaustedBanner.earliestResetUtc}`
+                    : ""}
+                </p>
+              </div>
             </div>
           )}
 
@@ -436,8 +629,8 @@ export default function OllamaStrategyStudio({
                           : "w-full rounded-bl-md border border-white/8 bg-[#15151D] text-zinc-200"
                       }`}
                     >
-                      <div className="mb-1 flex items-center justify-between gap-2 font-mono text-[10px] text-zinc-500">
-                        <span className="flex items-center gap-1.5">
+                      <div className="mb-1 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-zinc-500">
+                        <span className="flex flex-wrap items-center gap-1.5">
                           {isUser ? (
                             <>
                               <span className="text-indigo-300">You</span>
@@ -449,6 +642,16 @@ export default function OllamaStrategyStudio({
                             <>
                               <Sparkles className="h-3 w-3 text-emerald-400" />
                               <span className="text-zinc-300">QuantBench AI</span>
+                              {msg.modelUsed && (
+                                <span className="rounded bg-white/5 px-1.5 py-0.5 text-[9px] text-zinc-400">
+                                  {msg.modelUsed}
+                                </span>
+                              )}
+                              {msg.fallbackTriggered && (
+                                <span className="rounded bg-indigo-500/20 px-1.5 py-0.5 text-[9px] text-indigo-300">
+                                  Fallback
+                                </span>
+                              )}
                             </>
                           )}
                         </span>
@@ -528,18 +731,18 @@ export default function OllamaStrategyStudio({
                               </ul>
                             )}
 
-                          {msg.draft.spec && (
+                          {msg.draft.strategy_spec && (
                             <div className="rounded-xl border border-white/8 bg-[#0B0B10] p-3">
                               <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div className="font-mono text-xs font-semibold text-white">
-                                  {msg.draft.spec.name}
+                                  {msg.draft.strategy_spec.name}
                                 </div>
                                 <span className="font-mono text-[10px] text-zinc-500">
-                                  {msg.draft.spec.indicators.join(" • ")}
+                                  {msg.draft.strategy_spec.indicators.join(" • ")}
                                 </span>
                               </div>
                               <p className="mt-1 text-xs text-zinc-400">
-                                {msg.draft.spec.description}
+                                {msg.draft.strategy_spec.description}
                               </p>
                               <div className="mt-2.5 grid gap-3 sm:grid-cols-2">
                                 <div>
@@ -547,7 +750,7 @@ export default function OllamaStrategyStudio({
                                     Entry Rules
                                   </div>
                                   <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11px] text-zinc-300">
-                                    {msg.draft.spec.entry_rules.map((r, idx) => (
+                                    {msg.draft.strategy_spec.entry_rules.map((r, idx) => (
                                       <li key={idx}>{r}</li>
                                     ))}
                                   </ul>
@@ -557,7 +760,7 @@ export default function OllamaStrategyStudio({
                                     Exit &amp; Risk Rules
                                   </div>
                                   <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11px] text-zinc-300">
-                                    {msg.draft.spec.exit_rules.map((r, idx) => (
+                                    {msg.draft.strategy_spec.exit_rules.map((r, idx) => (
                                       <li key={idx}>{r}</li>
                                     ))}
                                   </ul>
@@ -654,8 +857,8 @@ export default function OllamaStrategyStudio({
                 <Loader2 className="h-4 w-4 animate-spin text-indigo-400" />
                 <span>
                   {mode === "draft"
-                    ? `Drafting via ${selectedModel}, validating AST allowlist & running pytest…`
-                    : `Thinking with ${selectedModel}…`}
+                    ? `Drafting via ${selectedModel}${autoFallback ? " (auto-fallback on)" : ""}, validating AST & running pytest…`
+                    : `Querying ${selectedModel} on Groq…`}
                 </span>
               </div>
             )}

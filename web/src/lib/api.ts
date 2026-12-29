@@ -1,5 +1,7 @@
 import type {
+  AiModelsResponse,
   DraftStrategyResponse,
+  ExhaustedQuotaError,
   HealthResponse,
   RunDetail,
   RunListItem,
@@ -11,6 +13,18 @@ import type {
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") || "http://127.0.0.1:8000";
+
+export class ApiRateLimitError extends Error {
+  public readonly status: number;
+  public readonly payload: ExhaustedQuotaError;
+
+  constructor(status: number, payload: ExhaustedQuotaError) {
+    super(payload.detail);
+    this.name = "ApiRateLimitError";
+    this.status = status;
+    this.payload = payload;
+  }
+}
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
@@ -25,10 +39,22 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   if (!res.ok) {
     let detail = `Request failed (${res.status})`;
     try {
-      const body = (await res.json()) as { detail?: string };
-      if (body.detail) detail = body.detail;
-    } catch {
-      // ignore non-json error body
+      const body = (await res.json()) as Record<string, unknown>;
+      if (res.status === 429 && body.code === "ALL_MODELS_EXHAUSTED") {
+        throw new ApiRateLimitError(429, {
+          exhaustedAll: true,
+          detail: String(body.detail || "All Groq free-tier models reached their daily cap."),
+          code: "ALL_MODELS_EXHAUSTED",
+          earliest_reset_utc:
+            typeof body.earliest_reset_utc === "string" ? body.earliest_reset_utc : null,
+          rate_limits: body.rate_limits as ExhaustedQuotaError["rate_limits"],
+        });
+      }
+      if (typeof body.detail === "string" && body.detail) {
+        detail = body.detail;
+      }
+    } catch (err) {
+      if (err instanceof ApiRateLimitError) throw err;
     }
     throw new Error(detail);
   }
@@ -41,6 +67,10 @@ export function fetchHealth(): Promise<HealthResponse> {
 
 export function fetchConfig(): Promise<WorkbenchConfig> {
   return apiFetch<WorkbenchConfig>("/api/config");
+}
+
+export function fetchAiModels(): Promise<AiModelsResponse> {
+  return apiFetch<AiModelsResponse>("/api/ai/models");
 }
 
 export function fetchRuns(symbol?: string): Promise<{ runs: RunListItem[] }> {
@@ -103,11 +133,16 @@ export function runWalkForwardApi(
 
 export function draftStrategyApi(
   prompt: string,
-  model?: string
+  model?: string,
+  autoFallback: boolean = true
 ): Promise<DraftStrategyResponse> {
   return apiFetch<DraftStrategyResponse>("/api/ai/draft", {
     method: "POST",
-    body: JSON.stringify({ prompt, model: model || null }),
+    body: JSON.stringify({
+      prompt,
+      model: model || null,
+      auto_fallback: autoFallback,
+    }),
   });
 }
 
@@ -124,10 +159,16 @@ export function registerStrategyApi(
 export function chatStrategyApi(
   messages: Array<{ role: "user" | "assistant"; content: string }>,
   context: Record<string, unknown>,
-  model?: string
+  model?: string,
+  autoFallback: boolean = true
 ): Promise<StrategyChatResponse> {
   return apiFetch<StrategyChatResponse>("/api/ai/chat", {
     method: "POST",
-    body: JSON.stringify({ messages, context, model: model || null }),
+    body: JSON.stringify({
+      messages,
+      context,
+      model: model || null,
+      auto_fallback: autoFallback,
+    }),
   });
 }

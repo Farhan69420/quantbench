@@ -1,12 +1,18 @@
-"""FastAPI backend server backed by the shared WorkbenchService."""
+"""FastAPI backend server backed by the shared WorkbenchService and GroqStrategyBuilder."""
 
 from __future__ import annotations
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from backend.ai.ollama_builder import ChatTurn, OllamaStrategyBuilder, StrategySpec
+from backend.ai.groq_builder import (
+    AllModelsExhaustedError,
+    ChatTurn,
+    GroqStrategyBuilder,
+    StrategySpec,
+)
 from backend.services.workbench_service import (
     BacktestRequest,
     IngestRequest,
@@ -18,6 +24,7 @@ from backend.services.workbench_service import (
 class DraftStrategyRequest(BaseModel):
     prompt: str = Field(..., min_length=5, max_length=2000)
     model: str | None = None
+    auto_fallback: bool = True
 
 
 class RegisterStrategyRequest(BaseModel):
@@ -29,13 +36,17 @@ class StrategyChatRequest(BaseModel):
     messages: list[ChatTurn] = Field(..., min_length=1, max_length=20)
     context: dict[str, object] = Field(default_factory=dict)
     model: str | None = None
+    auto_fallback: bool = True
 
 
-def create_app(service: WorkbenchService | None = None) -> FastAPI:
+def create_app(
+    service: WorkbenchService | None = None,
+    ai_builder: GroqStrategyBuilder | None = None,
+) -> FastAPI:
     app = FastAPI(
         title="Quant Workbench API",
-        version="0.1.0",
-        description="Local-first CFD quant testing workbench API",
+        version="0.2.0",
+        description="Local-first CFD quant testing workbench API with Groq AI strategy builder",
     )
     app.add_middleware(
         CORSMiddleware,
@@ -51,7 +62,9 @@ def create_app(service: WorkbenchService | None = None) -> FastAPI:
     )
 
     svc = service or WorkbenchService()
+    builder = ai_builder or GroqStrategyBuilder()
     app.state.service = svc
+    app.state.ai_builder = builder
 
     @app.get("/api/health")
     def health() -> dict[str, object]:
@@ -122,28 +135,41 @@ def create_app(service: WorkbenchService | None = None) -> FastAPI:
         except FileNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
-    ai_builder = OllamaStrategyBuilder()
+    @app.get("/api/ai/models")
+    def list_ai_models() -> dict[str, object]:
+        return builder.list_models_status()
 
     @app.post("/api/ai/draft")
-    def draft_strategy(req: DraftStrategyRequest) -> dict[str, object]:
-        result = ai_builder.draft_strategy(prompt=req.prompt, model=req.model)
-        return result.model_dump()
+    def draft_strategy(req: DraftStrategyRequest):
+        try:
+            result = builder.draft_strategy(
+                prompt=req.prompt,
+                model=req.model,
+                auto_fallback=req.auto_fallback,
+            )
+            return result.model_dump()
+        except AllModelsExhaustedError as exc:
+            return JSONResponse(status_code=429, content=exc.to_payload())
 
     @app.post("/api/ai/register")
     def register_strategy(req: RegisterStrategyRequest) -> dict[str, object]:
         try:
-            return ai_builder.register_strategy(spec=req.spec, python_code=req.python_code)
+            return builder.register_strategy(spec=req.spec, python_code=req.python_code)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/ai/chat")
-    def chat_strategy(req: StrategyChatRequest) -> dict[str, object]:
-        result = ai_builder.chat_assistant(
-            messages=req.messages,
-            context=req.context,
-            model=req.model,
-        )
-        return result.model_dump()
+    def chat_strategy(req: StrategyChatRequest):
+        try:
+            result = builder.chat_assistant(
+                messages=req.messages,
+                context=req.context,
+                model=req.model,
+                auto_fallback=req.auto_fallback,
+            )
+            return result.model_dump()
+        except AllModelsExhaustedError as exc:
+            return JSONResponse(status_code=429, content=exc.to_payload())
 
     return app
 

@@ -3,13 +3,37 @@ export type Timeframe = "1m" | "5m" | "15m" | "1h";
 export interface HealthResponse {
   status: string;
   engine: string;
-  ollama_connected: boolean;
-  ollama_host: string;
-  ollama_model: string;
-  ollama_models: string[];
-  ollama_error: string | null;
+  ai_provider: string;
+  groq_configured: boolean;
+  groq_base_url: string;
+  groq_default_model: string;
   massive_key_configured: boolean;
   timestamp_utc: string;
+}
+
+export interface GroqModelStatus {
+  model_id: string;
+  label: string;
+  tier_role: string;
+  rpm_limit: number;
+  rpd_limit: number;
+  tpm_limit: number;
+  tpd_limit: number;
+  remaining_requests: number | null;
+  remaining_tokens: number | null;
+  reset_requests: string | null;
+  reset_tokens: string | null;
+  exhausted: boolean;
+  reset_at_utc: string | null;
+  last_error: string | null;
+  last_updated_utc: string | null;
+}
+
+export interface AiModelsResponse {
+  provider: string;
+  groq_configured: boolean;
+  default_model: string;
+  models: GroqModelStatus[];
 }
 
 export interface SymbolSourceInfo {
@@ -210,12 +234,20 @@ export interface StrategySpec {
   risk_notes: string;
 }
 
+export interface RateLimitsSnapshot {
+  active_model: GroqModelStatus | null;
+  models: GroqModelStatus[];
+}
+
 export interface DraftStrategyResponse {
   ok: boolean;
   error: string | null;
-  model: string;
-  ollama_host: string;
-  spec: StrategySpec | null;
+  model_used: string;
+  requested_model: string;
+  fallback_triggered: boolean;
+  fallback_reason: string | null;
+  rate_limits: RateLimitsSnapshot;
+  strategy_spec: StrategySpec | null;
   python_code: string | null;
   ast_validation: {
     valid: boolean;
@@ -238,6 +270,17 @@ export interface StrategyChatResponse {
   ok: boolean;
   reply: string | null;
   error: string | null;
-  model: string;
-  ollama_host: string;
+  model_used: string;
+  requested_model: string;
+  fallback_triggered: boolean;
+  fallback_reason: string | null;
+  rate_limits: RateLimitsSnapshot;
+}
+
+export interface ExhaustedQuotaError {
+  exhaustedAll: true;
+  detail: string;
+  code: string;
+  earliest_reset_utc: string | null;
+  rate_limits?: RateLimitsSnapshot;
 }

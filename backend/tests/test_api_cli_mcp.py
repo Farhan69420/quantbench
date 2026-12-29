@@ -25,7 +25,17 @@ def test_fastapi_endpoints_end_to_end(tmp_path: Path) -> None:
     h_json = h.json()
     assert h_json["status"] == "ok"
     assert h_json["engine"] == "ready"
-    assert "ollama_connected" in h_json
+    assert h_json["ai_provider"] == "groq"
+    assert "groq_configured" in h_json
+
+    models_resp = client.get("/api/ai/models")
+    assert models_resp.status_code == 200
+    models_json = models_resp.json()
+    assert [m["model_id"] for m in models_json["models"]] == [
+        "openai/gpt-oss-120b",
+        "qwen/qwen3.8-27b",
+        "openai/gpt-oss-20b",
+    ]
 
     cfg = client.get("/api/config")
     assert cfg.status_code == 200

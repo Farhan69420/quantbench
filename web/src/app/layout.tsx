@@ -4,7 +4,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "QuantBench — Local-First CFD Quant Workbench",
   description:
-    "Ingest 2-year CFD market data into DuckDB & Parquet, draft strategies with local Ollama, run low-commission SimBroker backtests and purged walk-forward validation.",
+    "Ingest 2-year CFD market data into DuckDB & Parquet, draft strategies with Groq free-tier models and automatic 429 failover, run low-commission SimBroker backtests and purged walk-forward validation.",
 };
 
 export default function RootLayout({

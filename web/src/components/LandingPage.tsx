@@ -68,8 +68,8 @@ const PIPELINE_STEPS = [
   {
     step: "02",
     title: "Draft",
-    subtitle: "Local Ollama Builder",
-    desc: "Generate schema-validated strategy specs + Python modules locally, gated by a strict AST import allowlist and scrubbed subprocess pytest checks.",
+    subtitle: "Groq Strategy Builder",
+    desc: "Generate schema-validated strategy specs + Python modules across a 3-model Groq free-tier pool with automatic 429 failover, AST import allowlist, and isolated pytest checks.",
     icon: Bot,
     accent: "text-indigo-400",
     glow: "from-indigo-500/20 to-indigo-500/0",
@@ -346,7 +346,7 @@ export default function LandingPage() {
                 <span className="bg-gradient-to-r from-emerald-400 via-teal-200 to-indigo-400 bg-clip-text text-transparent">
                   zero lookahead
                 </span>{" "}
-                and local AI.
+                and Groq AI.
               </motion.h1>
 
               <motion.p
@@ -355,7 +355,7 @@ export default function LandingPage() {
               >
                 A local-first research terminal combining DuckDB &amp; Parquet bar storage,
                 low-commission CFD execution math, purged 2-year walk-forward splits, and
-                AST-verified Ollama strategy drafting—all running on your own machine.
+                AST-verified Groq strategy drafting with 3-model 429 failover.
               </motion.p>
 
               <motion.div
@@ -370,11 +370,11 @@ export default function LandingPage() {
                   <span>Launch Workbench</span>
                 </Link>
                 <Link
-                  href="/workbench?drawer=ollama"
+                  href="/workbench?studio=ai"
                   className="inline-flex items-center gap-2 rounded-xl border border-indigo-400/35 bg-indigo-500/12 px-5 py-3 text-sm font-semibold text-indigo-200 transition-all hover:border-indigo-400/60 hover:bg-indigo-500/20 hover:text-white active:scale-[0.99]"
                 >
                   <Sparkles className="h-4 w-4 text-indigo-400" />
-                  <span>Draft with Ollama</span>
+                  <span>Draft Strategy</span>
                 </Link>
               </motion.div>
 
@@ -496,7 +496,7 @@ export default function LandingPage() {
               </p>
             </motion.div>
 
-            {/* Card 4: Local Ollama Builder */}
+            {/* Card 4: Groq AI Strategy Builder */}
             <motion.div
               whileHover={reducedMotion ? undefined : { y: -4 }}
               transition={{ duration: 0.2 }}
@@ -505,12 +505,12 @@ export default function LandingPage() {
               <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-xl border border-indigo-500/25 bg-indigo-500/10 text-indigo-400">
                 <Bot className="h-5 w-5" />
               </div>
-              <h3 className="text-lg font-semibold text-white">Local Ollama Strategy Builder</h3>
+              <h3 className="text-lg font-semibold text-white">Groq AI Strategy Builder</h3>
               <p className="mt-1.5 text-sm leading-relaxed text-zinc-400">
-                Connects to local <code className="text-zinc-200">qwen2.5-coder:7b</code> or{" "}
-                <code className="text-zinc-200">llama3.1:8b</code>. Validates generated AST imports
-                against a strict allowlist and runs an isolated pytest smoke test before you approve
-                registration.
+                Switch across <code className="text-zinc-200">gpt-oss-120b</code>,{" "}
+                <code className="text-zinc-200">qwen3.8-27b</code>, and{" "}
+                <code className="text-zinc-200">gpt-oss-20b</code> with automatic 429 failover,
+                live daily quota tracking, AST allowlist checks, and isolated pytest smoke tests.
               </p>
             </motion.div>
 
@@ -619,9 +619,9 @@ export default function LandingPage() {
             ) : health ? (
               <span>
                 Local Engine Ready &bull;{" "}
-                {health.ollama_connected
-                  ? `Ollama Connected (${health.ollama_model})`
-                  : "Ollama Offline"}
+                {health.groq_configured
+                  ? "Groq API Ready"
+                  : "Groq API Ready (Add Key in .env)"}
               </span>
             ) : (
               <span>Checking Local Engine…</span>

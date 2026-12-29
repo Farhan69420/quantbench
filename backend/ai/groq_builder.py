@@ -1,0 +1,1050 @@
+"""Groq OpenAI-compatible strategy builder with 3-model pool, header tracking, and 429 fallback."""
+
+from __future__ import annotations
+
+import ast
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+import httpx
+from pydantic import BaseModel, Field, field_validator
+
+from backend.config import PROJECT_ROOT, RuntimeSettings, get_settings
+from backend.strategies.registry import BUILTIN_STRATEGIES, GENERATED_DIR
+
+# Ordered free-tier Groq model pool (10 RPM / 100 RPD / 8K TPM / 200K TPD each)
+GROQ_MODEL_POOL: tuple[dict[str, Any], ...] = (
+    {
+        "id": "openai/gpt-oss-120b",
+        "label": "GPT-OSS 120B",
+        "tier_role": "Primary • Strongest reasoning",
+        "rpm_limit": 10,
+        "rpd_limit": 100,
+        "tpm_limit": 8_000,
+        "tpd_limit": 200_000,
+    },
+    {
+        "id": "qwen/qwen3.8-27b",
+        "label": "Qwen 3.8 27B",
+        "tier_role": "Coding & structured JSON",
+        "rpm_limit": 10,
+        "rpd_limit": 100,
+        "tpm_limit": 8_000,
+        "tpd_limit": 200_000,
+    },
+    {
+        "id": "openai/gpt-oss-20b",
+        "label": "GPT-OSS 20B",
+        "tier_role": "Fast fallback",
+        "rpm_limit": 10,
+        "rpd_limit": 100,
+        "tpm_limit": 8_000,
+        "tpd_limit": 200_000,
+    },
+)
+
+GROQ_MODEL_IDS: tuple[str, ...] = tuple(m["id"] for m in GROQ_MODEL_POOL)
+
+# AST import allowlist & security blocklists (unchanged from original safety gate)
+ALLOWED_IMPORT_MODULES: frozenset[str] = frozenset(
+    {
+        "math",
+        "statistics",
+        "datetime",
+        "zoneinfo",
+        "dataclasses",
+        "typing",
+        "backend.strategies.base",
+        "backend.engine.models",
+    }
+)
+
+BLOCKED_CALL_NAMES: frozenset[str] = frozenset(
+    {
+        "eval",
+        "exec",
+        "compile",
+        "open",
+        "__import__",
+        "getattr",
+        "setattr",
+        "delattr",
+        "globals",
+        "locals",
+        "vars",
+        "dir",
+        "breakpoint",
+        "input",
+        "memoryview",
+        "exit",
+        "quit",
+        "help",
+        "classmethod",
+        "staticmethod",
+    }
+)
+
+BLOCKED_NAME_REFS: frozenset[str] = frozenset(
+    {
+        "__builtins__",
+        "__import__",
+        "__loader__",
+        "__spec__",
+        "__file__",
+        "__package__",
+        "__subclasses__",
+        "__globals__",
+        "__code__",
+        "__class__",
+        "__mro__",
+        "__bases__",
+        "os",
+        "sys",
+        "subprocess",
+        "socket",
+        "http",
+        "urllib",
+        "httpx",
+        "requests",
+        "pathlib",
+        "shutil",
+        "importlib",
+        "ctypes",
+        "pickle",
+    }
+)
+
+STRATEGY_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{2,48}$")
+_DURATION_TOKEN_RE = re.compile(r"(\d+(?:\.\d+)?)(ms|h|m|s)")
+
+
+class StrategySpec(BaseModel):
+    name: str = Field(..., description="Unique snake_case strategy identifier")
+    description: str = Field(..., min_length=5, max_length=400)
+    indicators: list[str] = Field(default_factory=list)
+    entry_rules: list[str] = Field(..., min_length=1)
+    exit_rules: list[str] = Field(..., min_length=1)
+    default_params: dict[str, int | float | str | bool] = Field(default_factory=dict)
+    risk_notes: str = Field(default="Uses protective stop-loss on every entry signal.")
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, v: str) -> str:
+        cleaned = v.strip().lower()
+        if not STRATEGY_NAME_RE.match(cleaned):
+            raise ValueError(
+                "Strategy name must be snake_case (3-49 chars, starting with a lowercase letter)."
+            )
+        if cleaned in BUILTIN_STRATEGIES:
+            raise ValueError(f"Strategy name '{cleaned}' collides with a built-in strategy.")
+        return cleaned
+
+
+class AstValidationReport(BaseModel):
+    valid: bool
+    errors: list[str] = Field(default_factory=list)
+    imported_modules: list[str] = Field(default_factory=list)
+    strategy_class_name: str | None = None
+
+
+class SmokeTestReport(BaseModel):
+    passed: bool
+    exit_code: int
+    stdout: str
+    stderr: str
+    timed_out: bool = False
+
+
+class ModelRateLimitStatus(BaseModel):
+    model_id: str
+    label: str
+    tier_role: str
+    rpm_limit: int = 10
+    rpd_limit: int = 100
+    tpm_limit: int = 8_000
+    tpd_limit: int = 200_000
+    remaining_requests: int | None = None
+    remaining_tokens: int | None = None
+    reset_requests: str | None = None
+    reset_tokens: str | None = None
+    exhausted: bool = False
+    reset_at_utc: str | None = None
+    last_error: str | None = None
+    last_updated_utc: str | None = None
+
+
+class DraftStrategyResponse(BaseModel):
+    ok: bool
+    error: str | None = None
+    model_used: str
+    requested_model: str
+    fallback_triggered: bool = False
+    fallback_reason: str | None = None
+    rate_limits: dict[str, Any] = Field(default_factory=dict)
+    strategy_spec: StrategySpec | None = None
+    python_code: str | None = None
+    ast_validation: AstValidationReport | None = None
+    smoke_test: SmokeTestReport | None = None
+    ready_to_register: bool = False
+    sandbox_notice: str = (
+        "AST allowlist and isolated subprocess smoke tests catch common unsafe patterns, "
+        "but are not a full OS/container sandbox. Inspect generated code before registering."
+    )
+
+
+class ChatTurn(BaseModel):
+    role: str = Field(..., pattern="^(user|assistant)$")
+    content: str = Field(..., min_length=1, max_length=4000)
+
+
+class StrategyChatResponse(BaseModel):
+    ok: bool
+    reply: str | None = None
+    error: str | None = None
+    model_used: str
+    requested_model: str
+    fallback_triggered: bool = False
+    fallback_reason: str | None = None
+    rate_limits: dict[str, Any] = Field(default_factory=dict)
+
+
+class GroqApiError(RuntimeError):
+    """Raised on non-429 Groq API errors or missing API key."""
+
+
+class AllModelsExhaustedError(RuntimeError):
+    """Raised when every free-tier Groq model in the pool has hit its rate/daily cap."""
+
+    def __init__(
+        self,
+        message: str,
+        rate_limits: dict[str, Any],
+        earliest_reset_utc: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.message = message
+        self.rate_limits = rate_limits
+        self.earliest_reset_utc = earliest_reset_utc
+
+    def to_payload(self) -> dict[str, Any]:
+        return {
+            "detail": self.message,
+            "code": "ALL_MODELS_EXHAUSTED",
+            "earliest_reset_utc": self.earliest_reset_utc,
+            "rate_limits": self.rate_limits,
+        }
+
+
+def parse_reset_duration_seconds(raw: str | None) -> float | None:
+    """Parse Groq duration strings such as '2h15m30s', '45.2s', '500ms', or plain numeric seconds."""
+    if not raw:
+        return None
+    text = raw.strip().lower()
+    if not text:
+        return None
+    try:
+        return max(0.0, float(text))
+    except ValueError:
+        pass
+
+    matches = _DURATION_TOKEN_RE.findall(text)
+    if not matches:
+        return None
+    total = 0.0
+    for val_str, unit in matches:
+        val = float(val_str)
+        if unit == "ms":
+            total += val / 1000.0
+        elif unit == "s":
+            total += val
+        elif unit == "m":
+            total += val * 60.0
+        elif unit == "h":
+            total += val * 3600.0
+    return total
+
+
+def _parse_int_header(headers: httpx.Headers, key: str) -> int | None:
+    val = headers.get(key)
+    if val is None or not str(val).strip():
+        return None
+    try:
+        return int(float(str(val).strip()))
+    except ValueError:
+        return None
+
+
+def _is_super_init_call(attr_node: ast.Attribute) -> bool:
+    if attr_node.attr != "__init__":
+        return False
+    return (
+        isinstance(attr_node.value, ast.Call)
+        and isinstance(attr_node.value.func, ast.Name)
+        and attr_node.value.func.id == "super"
+    )
+
+
+def validate_strategy_ast(python_code: str, expected_name: str | None = None) -> AstValidationReport:
+    """Strictly validate generated strategy AST using an import allowlist and dangerous-construct denylist."""
+    errors: list[str] = []
+    imported: list[str] = []
+
+    try:
+        tree = ast.parse(python_code)
+    except SyntaxError as exc:
+        return AstValidationReport(valid=False, errors=[f"SyntaxError: {exc}"])
+
+    strategy_classes: list[ast.ClassDef] = []
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                mod = alias.name
+                imported.append(mod)
+                if mod not in ALLOWED_IMPORT_MODULES:
+                    errors.append(
+                        f"Disallowed import: '{mod}'. Allowed: {sorted(ALLOWED_IMPORT_MODULES)}"
+                    )
+        elif isinstance(node, ast.ImportFrom):
+            mod = node.module or ""
+            imported.append(mod)
+            if node.level != 0:
+                errors.append("Relative imports are disallowed.")
+            elif mod not in ALLOWED_IMPORT_MODULES:
+                errors.append(
+                    f"Disallowed import-from: '{mod}'. Allowed: {sorted(ALLOWED_IMPORT_MODULES)}"
+                )
+            for alias in node.names:
+                if alias.name == "*":
+                    errors.append("Wildcard imports are disallowed.")
+
+        elif isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Name):
+                fn = node.func.id
+                if fn in BLOCKED_CALL_NAMES:
+                    errors.append(f"Disallowed builtin call: '{fn}()'")
+                if fn == "type" and len(node.args) > 1:
+                    errors.append("Dynamic class creation via 3-arg type() is disallowed.")
+            elif isinstance(node.func, ast.Attribute):
+                if node.func.attr in (
+                    "system",
+                    "popen",
+                    "spawn",
+                    "Popen",
+                    "run",
+                    "call",
+                    "check_output",
+                ):
+                    errors.append(f"Disallowed process execution call: '.{node.func.attr}()'")
+
+        elif isinstance(node, ast.Attribute):
+            if (node.attr.startswith("__") or node.attr.endswith("__")) and not _is_super_init_call(
+                node
+            ):
+                errors.append(f"Disallowed dunder attribute access: '.{node.attr}'")
+
+        elif isinstance(node, ast.Name):
+            if node.id in BLOCKED_NAME_REFS:
+                errors.append(f"Disallowed identifier reference: '{node.id}'")
+
+        elif isinstance(node, ast.ClassDef):
+            base_names = {
+                b.id if isinstance(b, ast.Name) else (b.attr if isinstance(b, ast.Attribute) else "")
+                for b in node.bases
+            }
+            if "BaseStrategy" in base_names:
+                strategy_classes.append(node)
+
+    if len(strategy_classes) != 1:
+        errors.append(
+            f"Generated module must define exactly one BaseStrategy subclass (found {len(strategy_classes)})."
+        )
+        cls_name = None
+    else:
+        cls_node = strategy_classes[0]
+        cls_name = cls_node.name
+        method_names = {item.name for item in cls_node.body if isinstance(item, ast.FunctionDef)}
+        if "on_bar" not in method_names:
+            errors.append(f"Strategy class '{cls_name}' must implement 'on_bar'.")
+
+        if expected_name is not None:
+            found_name: str | None = None
+            for item in cls_node.body:
+                if isinstance(item, ast.Assign):
+                    for target in item.targets:
+                        if isinstance(target, ast.Name) and target.id == "name":
+                            if isinstance(item.value, ast.Constant) and isinstance(
+                                item.value.value, str
+                            ):
+                                found_name = item.value.value
+            if found_name != expected_name:
+                errors.append(
+                    f"Strategy class attribute name='{found_name}' does not match spec name '{expected_name}'."
+                )
+
+    return AstValidationReport(
+        valid=len(errors) == 0,
+        errors=errors,
+        imported_modules=sorted(set(imported)),
+        strategy_class_name=cls_name,
+    )
+
+
+def run_isolated_smoke_test(
+    python_code: str,
+    strategy_name: str,
+    timeout_seconds: int = 15,
+) -> SmokeTestReport:
+    """Run a pytest smoke check in a separate process with timeout and scrubbed env (no secrets)."""
+    with tempfile.TemporaryDirectory(prefix="qw_smoke_") as tmp_dir:
+        tmp_path = Path(tmp_dir)
+        mod_file = tmp_path / f"{strategy_name}.py"
+        mod_file.write_text(python_code, encoding="utf-8")
+
+        test_file = tmp_path / "test_generated_smoke.py"
+        test_file.write_text(
+            f"""
+import importlib.util
+import inspect
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from backend.data.massive_client import generate_synthetic_1m_bars
+from backend.data.cache import resample_from_1m
+from backend.engine.runner import run_replay
+from backend.strategies.base import BaseStrategy
+
+def test_generated_strategy_smoke():
+    mod_path = Path(r"{mod_file}")
+    spec = importlib.util.spec_from_file_location("generated_smoke_mod", mod_path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    classes = [
+        obj for _, obj in inspect.getmembers(mod, inspect.isclass)
+        if issubclass(obj, BaseStrategy) and obj is not BaseStrategy
+    ]
+    assert len(classes) == 1
+    strat = classes[0]()
+    assert strat.name == "{strategy_name}"
+
+    start = datetime(2025, 1, 6, 12, 0, tzinfo=timezone.utc)
+    end = start + timedelta(days=3)
+    df_1m = generate_synthetic_1m_bars("XAUUSD", start, end, seed=7).df
+    df_15m = resample_from_1m(df_1m, "15m")
+    res = run_replay(
+        symbol="XAUUSD",
+        timeframe="15m",
+        bars_df=df_15m,
+        strategy=strat,
+        data_source="synthetic",
+        persist=False,
+    )
+    assert res.equity_df.height == df_15m.height
+    assert res.metrics.final_equity_usd > 0
+""",
+            encoding="utf-8",
+        )
+
+        # Strictly scrubbed environment (NO API keys or secrets)
+        scrubbed_env: dict[str, str] = {
+            "PYTHONPATH": str(PROJECT_ROOT),
+            "PYTHONIOENCODING": "utf-8",
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "POLARS_SKIP_CPU_CHECK": "1",
+        }
+        for safe_var in (
+            "PATH",
+            "SYSTEMROOT",
+            "COMSPEC",
+            "TEMP",
+            "TMP",
+            "WINDIR",
+            "PROCESSOR_ARCHITECTURE",
+            "NUMBER_OF_PROCESSORS",
+        ):
+            if safe_var in os.environ:
+                scrubbed_env[safe_var] = os.environ[safe_var]
+
+        try:
+            proc = subprocess.run(
+                [sys.executable, "-m", "pytest", str(test_file), "-q", "--tb=short"],
+                cwd=str(tmp_path),
+                env=scrubbed_env,
+                capture_output=True,
+                text=True,
+                timeout=timeout_seconds,
+            )
+            return SmokeTestReport(
+                passed=proc.returncode == 0,
+                exit_code=proc.returncode,
+                stdout=proc.stdout.strip(),
+                stderr=proc.stderr.strip(),
+                timed_out=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            return SmokeTestReport(
+                passed=False,
+                exit_code=-1,
+                stdout=(exc.stdout or "") if isinstance(exc.stdout, str) else "",
+                stderr=f"Smoke test timed out after {timeout_seconds}s",
+                timed_out=True,
+            )
+
+
+SYSTEM_PROMPT = """You are a quantitative strategy engineer writing Python strategies for a local CFD backtesting engine.
+Return ONLY valid JSON matching this exact top-level schema (no markdown fences, no commentary):
+{
+  "spec": {
+    "name": "snake_case_name",
+    "description": "concise description",
+    "indicators": ["indicator1", "indicator2"],
+    "entry_rules": ["rule1"],
+    "exit_rules": ["rule1"],
+    "default_params": {"param1": 14},
+    "risk_notes": "stop loss note"
+  },
+  "python_code": "complete Python module implementing a BaseStrategy subclass"
+}
+
+Hard rules for python_code:
+1. Allowed imports ONLY: math, statistics, datetime, zoneinfo, dataclasses, typing, backend.strategies.base, backend.engine.models.
+2. NEVER import os, sys, subprocess, socket, requests, httpx, pathlib, or any external library.
+3. NEVER call eval, exec, open, getattr, setattr, __import__, or access any dunder attributes.
+4. Define exactly ONE subclass of BaseStrategy with class attributes `name` (matching spec.name), `description`, `default_params`, and method:
+   `def on_bar(self, index: int, bar: Bar, history: Sequence[Bar], position: OpenPosition | None, context: dict[str, Any]) -> Signal | None:`
+5. Every entry Signal MUST include a valid protective `stop_loss` (for long: stop_loss < bar.close; for short: stop_loss > bar.close).
+6. Never look ahead; only inspect `bar` and `history` (which ends at `index`).
+"""
+
+
+def _extract_json_payload(raw_text: str) -> dict[str, Any]:
+    text = raw_text.strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*", "", text)
+        text = re.sub(r"\s*```$", "", text)
+    start_idx = text.find("{")
+    end_idx = text.rfind("}")
+    if start_idx == -1 or end_idx == -1 or end_idx <= start_idx:
+        raise ValueError("Model response did not contain a JSON object.")
+    return json.loads(text[start_idx : end_idx + 1])
+
+
+class GroqModelTracker:
+    """Thread-safe in-memory per-model rate-limit & exhaustion tracker."""
+
+    def __init__(self, now_fn: Callable[[], datetime] | None = None) -> None:
+        self._lock = threading.Lock()
+        self._now = now_fn or (lambda: datetime.now(timezone.utc))
+        self._states: dict[str, ModelRateLimitStatus] = {
+            m["id"]: ModelRateLimitStatus(
+                model_id=m["id"],
+                label=m["label"],
+                tier_role=m["tier_role"],
+                rpm_limit=m["rpm_limit"],
+                rpd_limit=m["rpd_limit"],
+                tpm_limit=m["tpm_limit"],
+                tpd_limit=m["tpd_limit"],
+            )
+            for m in GROQ_MODEL_POOL
+        }
+
+    def _refresh_exhaustion_locked(self, state: ModelRateLimitStatus) -> None:
+        if state.exhausted and state.reset_at_utc:
+            reset_dt = datetime.fromisoformat(state.reset_at_utc)
+            if self._now() >= reset_dt:
+                state.exhausted = False
+                state.reset_at_utc = None
+                state.last_error = None
+
+    def is_exhausted(self, model_id: str) -> bool:
+        with self._lock:
+            state = self._states.get(model_id)
+            if state is None:
+                return False
+            self._refresh_exhaustion_locked(state)
+            return state.exhausted
+
+    def update_from_headers(self, model_id: str, headers: httpx.Headers) -> ModelRateLimitStatus:
+        with self._lock:
+            state = self._states.setdefault(
+                model_id,
+                ModelRateLimitStatus(model_id=model_id, label=model_id, tier_role="Custom"),
+            )
+            rem_req = _parse_int_header(headers, "x-ratelimit-remaining-requests")
+            rem_tok = _parse_int_header(headers, "x-ratelimit-remaining-tokens")
+            rst_req = headers.get("x-ratelimit-reset-requests")
+            rst_tok = headers.get("x-ratelimit-reset-tokens")
+
+            if rem_req is not None:
+                state.remaining_requests = rem_req
+            if rem_tok is not None:
+                state.remaining_tokens = rem_tok
+            if rst_req is not None:
+                state.reset_requests = rst_req
+            if rst_tok is not None:
+                state.reset_tokens = rst_tok
+            state.last_updated_utc = self._now().isoformat()
+            return state.model_copy()
+
+    def mark_exhausted(
+        self,
+        model_id: str,
+        reset_seconds: float | None,
+        error_msg: str,
+    ) -> ModelRateLimitStatus:
+        with self._lock:
+            state = self._states.setdefault(
+                model_id,
+                ModelRateLimitStatus(model_id=model_id, label=model_id, tier_role="Custom"),
+            )
+            # Default fallback cooldown if header didn't specify a duration
+            wait_sec = reset_seconds if (reset_seconds is not None and reset_seconds > 0) else 3600.0
+            reset_dt = self._now() + timedelta(seconds=wait_sec)
+            state.exhausted = True
+            state.remaining_requests = 0 if state.remaining_requests is None else min(state.remaining_requests, 0)
+            state.reset_at_utc = reset_dt.isoformat()
+            state.last_error = error_msg
+            state.last_updated_utc = self._now().isoformat()
+            return state.model_copy()
+
+    def list_statuses(self) -> list[ModelRateLimitStatus]:
+        with self._lock:
+            ordered: list[ModelRateLimitStatus] = []
+            for m in GROQ_MODEL_POOL:
+                st = self._states[m["id"]]
+                self._refresh_exhaustion_locked(st)
+                ordered.append(st.model_copy())
+            return ordered
+
+    def get_status(self, model_id: str) -> ModelRateLimitStatus | None:
+        with self._lock:
+            st = self._states.get(model_id)
+            if st is None:
+                return None
+            self._refresh_exhaustion_locked(st)
+            return st.model_copy()
+
+    def earliest_reset_utc(self) -> str | None:
+        statuses = self.list_statuses()
+        resets = [s.reset_at_utc for s in statuses if s.reset_at_utc]
+        if not resets:
+            return None
+        return min(resets)
+
+    def snapshot_for_model(self, model_id: str) -> dict[str, Any]:
+        active = self.get_status(model_id)
+        return {
+            "active_model": active.model_dump() if active else None,
+            "models": [s.model_dump() for s in self.list_statuses()],
+        }
+
+
+class GroqStrategyBuilder:
+    """Connects to Groq OpenAI-compatible API with 3-model switcher, 429 retry/failover, AST & smoke checks."""
+
+    def __init__(
+        self,
+        settings: RuntimeSettings | None = None,
+        http_client: httpx.Client | None = None,
+        generated_dir: Path | None = None,
+        tracker: GroqModelTracker | None = None,
+        sleep_fn: Callable[[float], None] | None = None,
+    ) -> None:
+        self._explicit_settings = settings
+        self._http_client = http_client
+        self.generated_dir = generated_dir or GENERATED_DIR
+        self.tracker = tracker or GroqModelTracker()
+        self._sleep = sleep_fn or time.sleep
+
+    @property
+    def settings(self) -> RuntimeSettings:
+        return self._explicit_settings or get_settings()
+
+    def list_models_status(self) -> dict[str, Any]:
+        s = self.settings
+        return {
+            "provider": "groq",
+            "groq_configured": s.has_groq_key,
+            "default_model": s.groq_default_model,
+            "models": [st.model_dump() for st in self.tracker.list_statuses()],
+        }
+
+    def _candidate_models(self, requested_model: str, auto_fallback: bool) -> list[str]:
+        if not auto_fallback:
+            return [requested_model]
+        ordered = [requested_model]
+        for m in GROQ_MODEL_IDS:
+            if m not in ordered:
+                ordered.append(m)
+        return ordered
+
+    def _is_daily_rate_limit(
+        self,
+        headers: httpx.Headers,
+        error_text: str,
+        retry_after_sec: float | None,
+    ) -> bool:
+        rem_req = _parse_int_header(headers, "x-ratelimit-remaining-requests")
+        lower = error_text.lower()
+        daily_keywords = (
+            "per day",
+            "requests per day",
+            "tokens per day",
+            "rpd",
+            "tpd",
+            "daily",
+        )
+        if any(kw in lower for kw in daily_keywords):
+            return True
+        if rem_req is not None and rem_req <= 0:
+            # Groq's x-ratelimit-remaining-requests tracks RPD on free tier
+            return True
+        if retry_after_sec is not None and retry_after_sec > 15.0:
+            return True
+        return False
+
+    def _post_chat_completion(
+        self,
+        model_id: str,
+        messages: list[dict[str, str]],
+        temperature: float,
+        json_mode: bool,
+    ) -> httpx.Response:
+        s = self.settings
+        if not s.has_groq_key:
+            raise GroqApiError(
+                "GROQ_API_KEY is not configured. Add GROQ_API_KEY to .env to enable AI strategy drafting."
+            )
+        url = f"{s.groq_base_url}/chat/completions"
+        # Strictly avoid unsupported Groq params (logprobs, logit_bias, top_logprobs, messages[].name)
+        clean_messages = [{"role": m["role"], "content": m["content"]} for m in messages]
+        payload: dict[str, Any] = {
+            "model": model_id,
+            "messages": clean_messages,
+            "temperature": temperature,
+            "n": 1,
+        }
+        if json_mode:
+            payload["response_format"] = {"type": "json_object"}
+
+        headers = {
+            "Authorization": f"Bearer {s.groq_api_key}",
+            "Content-Type": "application/json",
+        }
+        if self._http_client is not None:
+            return self._http_client.post(url, json=payload, headers=headers)
+        with httpx.Client(timeout=90.0) as client:
+            return client.post(url, json=payload, headers=headers)
+
+    def _call_groq_with_fallback(
+        self,
+        messages: list[dict[str, str]],
+        requested_model: str,
+        *,
+        auto_fallback: bool = True,
+        temperature: float = 0.2,
+        json_mode: bool = False,
+    ) -> tuple[str, str, bool, str | None]:
+        """Call Groq /chat/completions with header tracking, short-429 retry, and daily-429 failover.
+
+        Returns: (content_text, model_used, fallback_triggered, fallback_reason)
+        """
+        candidates = self._candidate_models(requested_model, auto_fallback=auto_fallback)
+        fallback_reason: str | None = None
+        attempted_any = False
+
+        for model_id in candidates:
+            if self.tracker.is_exhausted(model_id):
+                if model_id == requested_model:
+                    fallback_reason = f"{requested_model} is exhausted until reset"
+                continue
+
+            attempted_any = True
+            retried_short_429 = False
+
+            while True:
+                try:
+                    resp = self._post_chat_completion(
+                        model_id=model_id,
+                        messages=messages,
+                        temperature=temperature,
+                        json_mode=json_mode,
+                    )
+                except httpx.HTTPError as exc:
+                    raise GroqApiError(f"Groq network error on {model_id}: {exc}") from exc
+
+                self.tracker.update_from_headers(model_id, resp.headers)
+
+                if resp.status_code == 200:
+                    data = resp.json()
+                    choices = data.get("choices") or []
+                    if not choices:
+                        raise GroqApiError(f"Groq returned empty choices for {model_id}.")
+                    content = str(choices[0].get("message", {}).get("content") or "").strip()
+                    if not content:
+                        raise GroqApiError(f"Groq returned empty content for {model_id}.")
+                    fallback_triggered = model_id != requested_model
+                    return content, model_id, fallback_triggered, fallback_reason
+
+                if resp.status_code == 429:
+                    error_text = ""
+                    try:
+                        err_json = resp.json()
+                        error_text = str(err_json.get("error", {}).get("message") or resp.text)
+                    except Exception:
+                        error_text = resp.text
+
+                    retry_after_raw = resp.headers.get("retry-after")
+                    retry_after_sec = parse_reset_duration_seconds(retry_after_raw)
+                    reset_req_sec = parse_reset_duration_seconds(
+                        resp.headers.get("x-ratelimit-reset-requests")
+                    )
+                    reset_tok_sec = parse_reset_duration_seconds(
+                        resp.headers.get("x-ratelimit-reset-tokens")
+                    )
+
+                    is_daily = self._is_daily_rate_limit(resp.headers, error_text, retry_after_sec)
+
+                    # Short per-minute limit (retry-after <= 15s and not a daily cap): sleep & retry once
+                    if (
+                        not is_daily
+                        and retry_after_sec is not None
+                        and retry_after_sec <= 15.0
+                        and not retried_short_429
+                    ):
+                        retried_short_429 = True
+                        self._sleep(retry_after_sec)
+                        continue
+
+                    # Daily cap or persistent 429 -> mark exhausted & move to next model
+                    reset_wait = retry_after_sec or reset_req_sec or reset_tok_sec or 3600.0
+                    self.tracker.mark_exhausted(
+                        model_id=model_id,
+                        reset_seconds=reset_wait,
+                        error_msg=error_text[:240] or "HTTP 429 rate limit exceeded",
+                    )
+                    if fallback_reason is None:
+                        fallback_reason = f"Rate limit hit on {model_id}"
+                    break
+
+                # Non-429 HTTP error (401, 400, 500, etc.)
+                detail = resp.text[:300]
+                try:
+                    detail = str(resp.json().get("error", {}).get("message") or detail)
+                except Exception:
+                    pass
+                raise GroqApiError(f"Groq API error ({resp.status_code}) on {model_id}: {detail}")
+
+        earliest = self.tracker.earliest_reset_utc()
+        if not attempted_any or auto_fallback:
+            msg = (
+                "All 3 Groq free-tier models have reached their daily rate limit cap."
+                + (f" Earliest reset (UTC): {earliest}." if earliest else "")
+            )
+        else:
+            msg = (
+                f"Selected model '{requested_model}' reached its rate limit cap and auto-fallback is disabled."
+                + (f" Reset (UTC): {earliest}." if earliest else "")
+            )
+        raise AllModelsExhaustedError(
+            message=msg,
+            rate_limits=self.tracker.snapshot_for_model(requested_model),
+            earliest_reset_utc=earliest,
+        )
+
+    def validate_and_smoke_test(
+        self,
+        spec: StrategySpec,
+        python_code: str,
+        *,
+        model_used: str,
+        requested_model: str,
+        fallback_triggered: bool = False,
+        fallback_reason: str | None = None,
+    ) -> DraftStrategyResponse:
+        rate_limits = self.tracker.snapshot_for_model(model_used)
+        ast_report = validate_strategy_ast(python_code, expected_name=spec.name)
+        if not ast_report.valid:
+            return DraftStrategyResponse(
+                ok=False,
+                error="Generated strategy failed AST security/structure validation.",
+                model_used=model_used,
+                requested_model=requested_model,
+                fallback_triggered=fallback_triggered,
+                fallback_reason=fallback_reason,
+                rate_limits=rate_limits,
+                strategy_spec=spec,
+                python_code=python_code,
+                ast_validation=ast_report,
+                smoke_test=None,
+                ready_to_register=False,
+            )
+
+        smoke = run_isolated_smoke_test(python_code, spec.name)
+        return DraftStrategyResponse(
+            ok=smoke.passed,
+            error=None if smoke.passed else "Generated strategy failed isolated pytest smoke test.",
+            model_used=model_used,
+            requested_model=requested_model,
+            fallback_triggered=fallback_triggered,
+            fallback_reason=fallback_reason,
+            rate_limits=rate_limits,
+            strategy_spec=spec,
+            python_code=python_code,
+            ast_validation=ast_report,
+            smoke_test=smoke,
+            ready_to_register=smoke.passed,
+        )
+
+    def draft_strategy(
+        self,
+        prompt: str,
+        model: str | None = None,
+        auto_fallback: bool = True,
+    ) -> DraftStrategyResponse:
+        """Draft a strategy via Groq, validate schema + AST + isolated smoke test (no auto-register)."""
+        requested = (model or self.settings.groq_default_model).strip()
+        messages = [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": prompt},
+        ]
+        try:
+            raw_output, model_used, fallback_triggered, fallback_reason = (
+                self._call_groq_with_fallback(
+                    messages=messages,
+                    requested_model=requested,
+                    auto_fallback=auto_fallback,
+                    temperature=0.2,
+                    json_mode=True,
+                )
+            )
+        except AllModelsExhaustedError:
+            raise
+        except GroqApiError as exc:
+            return DraftStrategyResponse(
+                ok=False,
+                error=str(exc),
+                model_used=requested,
+                requested_model=requested,
+                fallback_triggered=False,
+                rate_limits=self.tracker.snapshot_for_model(requested),
+                ready_to_register=False,
+            )
+
+        try:
+            parsed = _extract_json_payload(raw_output)
+            spec = StrategySpec.model_validate(parsed.get("spec") or parsed.get("strategy_spec"))
+            python_code = str(parsed.get("python_code") or "").strip()
+            if not python_code:
+                raise ValueError("Missing 'python_code' field in model JSON output.")
+        except Exception as exc:
+            return DraftStrategyResponse(
+                ok=False,
+                error=f"Schema validation failed: {exc}",
+                model_used=model_used,
+                requested_model=requested,
+                fallback_triggered=fallback_triggered,
+                fallback_reason=fallback_reason,
+                rate_limits=self.tracker.snapshot_for_model(model_used),
+                ready_to_register=False,
+            )
+
+        return self.validate_and_smoke_test(
+            spec=spec,
+            python_code=python_code,
+            model_used=model_used,
+            requested_model=requested,
+            fallback_triggered=fallback_triggered,
+            fallback_reason=fallback_reason,
+        )
+
+    def register_strategy(self, spec: StrategySpec, python_code: str) -> dict[str, Any]:
+        """Re-verify AST + smoke test and persist the user-approved strategy module."""
+        default_model = self.settings.groq_default_model
+        check = self.validate_and_smoke_test(
+            spec=spec,
+            python_code=python_code,
+            model_used=default_model,
+            requested_model=default_model,
+        )
+        if not check.ready_to_register:
+            raise ValueError(
+                check.error
+                or "Cannot register strategy that failed AST validation or smoke tests."
+            )
+
+        self.generated_dir.mkdir(parents=True, exist_ok=True)
+        py_path = self.generated_dir / f"{spec.name}.py"
+        spec_path = self.generated_dir / f"{spec.name}.spec.json"
+        py_path.write_text(python_code, encoding="utf-8")
+        spec_path.write_text(spec.model_dump_json(indent=2), encoding="utf-8")
+
+        return {
+            "registered": True,
+            "name": spec.name,
+            "module_path": str(py_path),
+            "spec_path": str(spec_path),
+            "spec": spec.model_dump(),
+        }
+
+    def chat_assistant(
+        self,
+        messages: list[ChatTurn],
+        context: dict[str, Any] | None = None,
+        model: str | None = None,
+        auto_fallback: bool = True,
+    ) -> StrategyChatResponse:
+        """Conversational quant strategy assistant backed by Groq with 429 fallback."""
+        requested = (model or self.settings.groq_default_model).strip()
+        ctx_summary = json.dumps(context or {}, default=str)
+        sys_msg = (
+            "You are QuantBench AI, an embedded quantitative CFD strategy copilot powered by Groq. "
+            "Help the user brainstorm, debug, and refine no-lookahead trading strategies for "
+            "XAUUSD, GBPJPY, USDCHF, NQ, S&P, and BTCUSD. Be concise, practical, and specific "
+            "about entry rules, protective stop-loss placement, take-profit R-multiples, session "
+            "filters, and CFD spread/commission impact. Never recommend removing stop-losses or "
+            "adding lookahead bias. Current workbench context: " + ctx_summary
+        )
+        groq_messages = [{"role": "system", "content": sys_msg}] + [
+            {"role": m.role, "content": m.content} for m in messages[-12:]
+        ]
+        try:
+            reply, model_used, fallback_triggered, fallback_reason = (
+                self._call_groq_with_fallback(
+                    messages=groq_messages,
+                    requested_model=requested,
+                    auto_fallback=auto_fallback,
+                    temperature=0.35,
+                    json_mode=False,
+                )
+            )
+            return StrategyChatResponse(
+                ok=True,
+                reply=reply,
+                model_used=model_used,
+                requested_model=requested,
+                fallback_triggered=fallback_triggered,
+                fallback_reason=fallback_reason,
+                rate_limits=self.tracker.snapshot_for_model(model_used),
+            )
+        except AllModelsExhaustedError:
+            raise
+        except GroqApiError as exc:
+            return StrategyChatResponse(
+                ok=False,
+                error=str(exc),
+                model_used=requested,
+                requested_model=requested,
+                fallback_triggered=False,
+                rate_limits=self.tracker.snapshot_for_model(requested),
+            )

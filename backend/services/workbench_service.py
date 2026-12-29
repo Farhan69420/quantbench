@@ -7,7 +7,6 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-import httpx
 import polars as pl
 from pydantic import BaseModel, Field
 
@@ -185,32 +184,13 @@ class WorkbenchService:
 
     def health(self) -> dict[str, Any]:
         settings = get_settings()
-        ollama_connected = False
-        available_models: list[str] = []
-        ollama_error: str | None = None
-        try:
-            with httpx.Client(timeout=1.5) as http:
-                resp = http.get(f"{settings.ollama_host}/api/tags")
-                if resp.status_code == 200:
-                    ollama_connected = True
-                    payload = resp.json()
-                    available_models = [
-                        str(m.get("name", "")) for m in payload.get("models", []) if m.get("name")
-                    ]
-                else:
-                    ollama_error = f"HTTP {resp.status_code}"
-        except Exception:
-            ollama_connected = False
-            ollama_error = "Ollama host unreachable"
-
         return {
             "status": "ok",
             "engine": "ready",
-            "ollama_connected": ollama_connected,
-            "ollama_host": settings.ollama_host,
-            "ollama_model": settings.ollama_model,
-            "ollama_models": available_models,
-            "ollama_error": ollama_error,
+            "ai_provider": "groq",
+            "groq_configured": settings.has_groq_key,
+            "groq_base_url": settings.groq_base_url,
+            "groq_default_model": settings.groq_default_model,
             "massive_key_configured": settings.has_massive_key,
             "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         }

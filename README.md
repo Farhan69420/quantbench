@@ -16,7 +16,7 @@ python -m venv .venv
 .\.venv\Scripts\pip.exe install -e ".[dev]"
 ```
 
-## Run Commands (Backend, CLI, MCP)
+## Run Commands (Backend, CLI, MCP, AI Builder)
 ```bash
 # Start FastAPI backend
 .\.venv\Scripts\python.exe -m uvicorn backend.api.main:app --host 127.0.0.1 --port 8000 --reload
@@ -41,6 +41,12 @@ python -m venv .venv
 - **FX conversion:** USD account currency converts JPY and CHF P&L at exit-time FX rates.
 - **Conservative intrabar fills:** Gaps through stops fill at bar open; if both stop and target lie inside one bar, stop fills first.
 - **Walk-forward validation:** 12-month train / 3-month test / 3-month step (4 folds on 2 years) with trade purging and configurable embargo (default 1 day).
+
+## Security Notice — Ollama Strategy Builder
+- Generated Python modules are validated with a strict AST import allowlist (`math`, `statistics`, `datetime`, `zoneinfo`, `dataclasses`, `typing`, `backend.strategies.base`, `backend.engine.models`) and block `eval`, `exec`, `open`, dunder attribute access, file I/O, networking, and subprocess calls.
+- Smoke checks run in a separate process with a timeout and a scrubbed environment containing no API keys or secrets.
+- **Important limitation:** AST checks and scrubbed subprocess execution are **not a full OS/container sandbox**. Always review generated strategy code before clicking **Approve & Register**.
+- If local Ollama (`OLLAMA_HOST`, default `http://localhost:11434`) is offline, drafting returns a clear error while the rest of the workbench continues operating normally.
 
 ## Known Limitations
 - Without `MASSIVE_API_KEY`, ingestion and coverage probing run in deterministic synthetic dry-run mode and explicitly label datasets as `synthetic`.

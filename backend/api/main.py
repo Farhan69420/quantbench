@@ -4,13 +4,25 @@ from __future__ import annotations
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
 
+from backend.ai.ollama_builder import OllamaStrategyBuilder, StrategySpec
 from backend.services.workbench_service import (
     BacktestRequest,
     IngestRequest,
     WalkForwardRequest,
     WorkbenchService,
 )
+
+
+class DraftStrategyRequest(BaseModel):
+    prompt: str = Field(..., min_length=5, max_length=2000)
+    model: str | None = None
+
+
+class RegisterStrategyRequest(BaseModel):
+    spec: StrategySpec
+    python_code: str = Field(..., min_length=20)
 
 
 def create_app(service: WorkbenchService | None = None) -> FastAPI:
@@ -103,6 +115,20 @@ def create_app(service: WorkbenchService | None = None) -> FastAPI:
             )
         except FileNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    ai_builder = OllamaStrategyBuilder()
+
+    @app.post("/api/ai/draft")
+    def draft_strategy(req: DraftStrategyRequest) -> dict[str, object]:
+        result = ai_builder.draft_strategy(prompt=req.prompt, model=req.model)
+        return result.model_dump()
+
+    @app.post("/api/ai/register")
+    def register_strategy(req: RegisterStrategyRequest) -> dict[str, object]:
+        try:
+            return ai_builder.register_strategy(spec=req.spec, python_code=req.python_code)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return app
 

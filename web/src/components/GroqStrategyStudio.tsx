@@ -6,18 +6,22 @@ import {
   AlertTriangle,
   ArrowRightLeft,
   ArrowUp,
+  Bot,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   Clock,
   Code2,
+  Cpu,
+  Layers,
   Loader2,
   Play,
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
-  Terminal,
+  Sparkles,
   Wand2,
+  Zap,
 } from "lucide-react";
 import {
   ApiRateLimitError,
@@ -33,6 +37,7 @@ import type {
   RunMetrics,
   Timeframe,
 } from "@/lib/types";
+import SquircleIconTile from "./SquircleIconTile";
 
 interface StudioMessage {
   id: string;
@@ -168,7 +173,7 @@ export default function GroqStrategyStudio({
   const [showSettingsRow, setShowSettingsRow] = useState<boolean>(false);
   const [input, setInput] = useState<string>("");
   const [busy, setBusy] = useState<boolean>(false);
-  const [busyStage, setBusyStage] = useState<string>("Analyzing rules…");
+  const [busyStage, setBusyStage] = useState<string>("Thinking through your rules…");
   const [registeringId, setRegisteringId] = useState<string | null>(null);
   const [expandedCodeIds, setExpandedCodeIds] = useState<Record<string, boolean>>({});
 
@@ -203,23 +208,28 @@ export default function GroqStrategyStudio({
     [modelPool]
   );
 
-  const starterPrompts = useMemo(
+  const heroPills = useMemo(
     () => [
       {
         label: `Design a ${context.symbol} strategy`,
-        prompt: `Help me design a disciplined ${context.symbol} strategy on ${context.timeframe} bars. Ask me about my preferred style, session filter, and risk-reward before coding it.`,
+        prompt: `Help me design a high-probability ${context.symbol} strategy on ${context.timeframe} bars. Ask me about my preferred trading style, session, and risk-reward before building it.`,
       },
       {
-        label: `Build & backtest ${context.symbol} breakout`,
+        label: `Build & backtest ${context.symbol} Breakout`,
         prompt: `Build and backtest a 20-bar Donchian breakout strategy on ${context.symbol} (${context.timeframe}) with 1.5x ATR stop-loss and 2.2R take-profit across 2 years of live data.`,
       },
       {
-        label: "Audit active backtest",
-        prompt: `Analyze my active ${context.symbol} (${context.timeframe}) ${context.strategyName} run metrics and recommend concrete rule or risk improvements.`,
+        label: "Build NQ 5m EMA + RSI Pullback",
+        prompt:
+          "Build and backtest an EMA(50) trend filter + RSI(14) pullback strategy on NQ 5m bars with a 1.5x ATR protective stop and 2.0R take-profit.",
+      },
+      {
+        label: "Audit my active backtest",
+        prompt: `Analyze my active ${context.symbol} (${context.timeframe}) ${context.strategyName} backtest metrics and recommend concrete entry, stop-loss, or session improvements.`,
       },
       {
         label: "Optimize for Prop Firm",
-        prompt: `How should we tune risk per trade, daily drawdown lockout, and strategy rules on ${context.symbol} to improve FTMO 2-Step pass odds?`,
+        prompt: `How should we tune risk per trade, daily drawdown lockout, and strategy rules on ${context.symbol} to maximize pass odds on an FTMO 2-Step challenge?`,
       },
     ],
     [context.symbol, context.timeframe, context.strategyName]
@@ -266,8 +276,8 @@ export default function GroqStrategyStudio({
     setBusy(true);
     setBusyStage(
       autoBacktest
-        ? "Reasoning · coding, AST/pytest verifying & backtesting if ready…"
-        : "Reasoning through your strategy…"
+        ? "Agent reasoning • coding, verifying & backtesting if ready…"
+        : "Agent reasoning through your strategy…"
     );
     setFallbackNotice(null);
     setExhaustedBanner(null);
@@ -327,7 +337,7 @@ export default function GroqStrategyStudio({
           runId: res.backtest_run_id,
           strategyName: res.registered_name,
           symbol: res.backtest_symbol || context.symbol,
-          timeframe: (res.backtest_timeframe as Timeframe) || context.timeframe,
+          timeframe: ((res.backtest_timeframe as Timeframe) || context.timeframe),
         });
       }
     } catch (err) {
@@ -405,275 +415,215 @@ export default function GroqStrategyStudio({
   const remainingDailyText =
     activeQuotaModel?.remaining_requests !== null &&
     activeQuotaModel?.remaining_requests !== undefined
-      ? `${activeQuotaModel.remaining_requests}/${activeQuotaModel.rpd_limit}`
-      : `${activeQuotaModel?.rpd_limit ?? 100}/100`;
+      ? `${activeQuotaModel.remaining_requests}/${activeQuotaModel.rpd_limit} left today`
+      : `${activeQuotaModel?.rpd_limit ?? 100}/100 left today`;
 
   return (
-    <section id="ai-strategy-builder" aria-label="QuantBench AI Strategy Agent" className="w-full">
-      {/* Precision 1px Traveling Hairline Command Container (DESIGN.md) */}
-      <div className="qb-agent-frame">
-        <div className="qb-agent-inner overflow-hidden">
-          {/* Compact Top Chrome Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#22252b] bg-[#141619] px-4 py-2.5">
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="flex items-center gap-2">
-                <Terminal className="h-3.5 w-3.5 text-[#5e6ad2]" />
-                <span className="text-[13px] font-medium text-[#f3f4f6]">Strategy Agent</span>
-              </div>
+    <section
+      id="ai-strategy-builder"
+      aria-label="QuantBench AI Strategy Agent"
+      className="relative mx-auto w-full max-w-[1180px] pt-2 pb-1"
+    >
+      {/* NeuroPilot-Style Centered Editorial Header + Squircle Badge Strip */}
+      <div className="mb-5 text-center">
+        <div className="mb-3 flex justify-center">
+          <SquircleIconTile variant="spark" size="lg" />
+        </div>
+        <h1 className="bg-gradient-to-b from-white via-white to-violet-200/80 bg-clip-text text-3xl font-semibold tracking-tight text-transparent sm:text-4xl">
+          Describe Your Edge. Backtest Automatically.
+        </h1>
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-2 font-mono text-[10px] text-zinc-300">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 backdrop-blur-md">
+            <Layers className="h-3 w-3 text-cyan-300" />
+            <span>2Y Live Massive Feeds</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 backdrop-blur-md">
+            <ShieldCheck className="h-3 w-3 text-emerald-300" />
+            <span>AST + Pytest Verified</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 backdrop-blur-md">
+            <Zap className="h-3 w-3 text-amber-300" />
+            <span>Conversational Auto-Backtest</span>
+          </span>
+        </div>
+      </div>
 
-              <span className="hidden h-3.5 w-px bg-[#22252b] sm:inline-block" />
-
-              <select
-                aria-label="Select Groq model"
-                value={selectedModel}
-                onChange={(e) => setSelectedModel(e.target.value)}
-                className="qb-input cursor-pointer px-2 py-1 font-mono text-[11px]"
-              >
-                {modelPool.map((m) => {
-                  const quotaTag = m.exhausted
-                    ? "Cap hit"
-                    : m.remaining_requests !== null
-                    ? `${m.remaining_requests}/${m.rpd_limit}`
-                    : m.label;
-                  return (
-                    <option key={m.model_id} value={m.model_id} className="bg-[#0f1012]">
-                      {m.model_id} ({quotaTag})
-                    </option>
-                  );
-                })}
-              </select>
-
-              <button
-                type="button"
-                onClick={() => setAutoBacktest((v) => !v)}
-                className={`inline-flex items-center gap-1.5 rounded-[5px] border px-2 py-1 font-mono text-[11px] transition-colors ${
-                  autoBacktest
-                    ? "border-[#0ecb81]/30 bg-[#0ecb81]/10 text-[#0ecb81]"
-                    : "border-[#22252b] bg-[#0f1012] text-[#68707d] hover:text-[#d0d6e0]"
-                }`}
-              >
-                <span>Auto-Backtest: {autoBacktest ? "ON" : "OFF"}</span>
-              </button>
-
-              <span className="hidden font-mono text-[11px] text-[#68707d] lg:inline">
-                {context.symbol} · {context.timeframe.toUpperCase()} ·{" "}
-                {context.lookbackDays >= 700 ? "2Y" : `${context.lookbackDays}d`} · 1:
-                {context.leverage}
+      {/* Animated Rotating Multi-Color Aurora Border Command Shell */}
+      <div className="aurora-command-shell">
+        <div className="aurora-command-inner p-4 sm:p-5">
+          {/* Status Notices inside the Command Shell */}
+          {!groqConfigured && (
+            <div className="mb-3 flex items-center gap-2 rounded-2xl border border-amber-300/25 bg-amber-400/10 px-3.5 py-2 text-xs text-amber-100">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+              <span>
+                Paste <code className="font-mono">GROQ_API_KEY</code> into{" "}
+                <code className="font-mono">.env</code> to activate live agentic strategy design.
               </span>
             </div>
+          )}
 
-            <div className="flex items-center gap-2">
-              <span
-                data-testid="groq-quota-badge"
-                className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[#a1a7b3]"
-              >
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    allExhausted
-                      ? "bg-[#f6465d]"
-                      : groqConfigured
-                      ? "bg-[#0ecb81]"
-                      : "bg-[#f0b90b]"
-                  }`}
-                />
-                <span>
-                  {lastModelUsed.split("/")[1] || lastModelUsed} · {remainingDailyText} left today
-                </span>
-              </span>
-
-              <button
-                type="button"
-                onClick={() => setShowSettingsRow((v) => !v)}
-                title="Failover pool settings"
-                aria-label="Toggle rate-limit failover settings"
-                className={`flex h-7 w-7 items-center justify-center rounded-[5px] border transition-colors ${
-                  showSettingsRow
-                    ? "border-[#5e6ad2] bg-[#1b1e23] text-[#f3f4f6]"
-                    : "border-[#22252b] bg-[#0f1012] text-[#8a92a0] hover:border-[#313640] hover:text-[#f3f4f6]"
-                }`}
-              >
-                <SlidersHorizontal className="h-3.5 w-3.5" />
-              </button>
-
-              {messages.length > 0 && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMessages([]);
-                      setFallbackNotice(null);
-                    }}
-                    title="Reset conversation"
-                    aria-label="Reset conversation"
-                    className="flex h-7 w-7 items-center justify-center rounded-[5px] border border-[#22252b] bg-[#0f1012] text-[#8a92a0] transition-colors hover:border-[#313640] hover:text-[#f3f4f6]"
-                  >
-                    <Clock className="h-3.5 w-3.5" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={onToggleExpanded}
-                    className="rounded-[5px] border border-[#22252b] bg-[#0f1012] px-2 py-1 font-mono text-[10px] text-[#8a92a0] transition-colors hover:border-[#313640] hover:text-[#f3f4f6]"
-                  >
-                    {expanded ? "Collapse" : `Thread (${messages.length})`}
-                  </button>
-                </>
-              )}
+          {fallbackNotice && (
+            <div className="mb-3 flex items-center gap-2 rounded-2xl border border-violet-300/35 bg-violet-400/15 px-3.5 py-2 font-mono text-xs text-violet-100">
+              <ArrowRightLeft className="h-3.5 w-3.5 shrink-0 text-violet-300" />
+              <span>{fallbackNotice}</span>
             </div>
-          </div>
+          )}
 
-          <div className="p-4">
-            {/* Optional Failover Pool Strip */}
-            <AnimatePresence>
-              {showSettingsRow && (
-                <motion.div
-                  initial={reducedMotion ? false : { opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: "auto" }}
-                  exit={reducedMotion ? undefined : { opacity: 0, height: 0 }}
-                  className="mb-3 overflow-hidden"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-[6px] border border-[#22252b] bg-[#141619] px-3 py-2 text-[11px]">
-                    <label className="inline-flex cursor-pointer items-center gap-2 font-mono text-[#d0d6e0]">
-                      <input
-                        type="checkbox"
-                        checked={autoFallback}
-                        onChange={(e) => setAutoFallback(e.target.checked)}
-                        className="h-3.5 w-3.5 accent-[#5e6ad2]"
-                      />
-                      <span>Auto-fallback on 429 limit</span>
-                      <span className="text-[#68707d]">
-                        (gpt-oss-120b → qwen3.8-27b → gpt-oss-20b)
-                      </span>
-                    </label>
-
-                    <div className="flex flex-wrap items-center gap-2 font-mono text-[10px]">
-                      {modelPool.map((m) => (
-                        <span
-                          key={m.model_id}
-                          className={`rounded-[4px] border px-2 py-0.5 ${
-                            m.exhausted
-                              ? "border-[#f6465d]/35 bg-[#f6465d]/10 text-[#f6465d]"
-                              : "border-[#22252b] bg-[#0f1012] text-[#a1a7b3]"
-                          }`}
-                        >
-                          {m.label}:{" "}
-                          {m.exhausted
-                            ? "Cap hit"
-                            : m.remaining_requests !== null
-                            ? `${m.remaining_requests}/${m.rpd_limit}`
-                            : "100 RPD"}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-
-            {/* Status Notices */}
-            {!groqConfigured && (
-              <div className="mb-3 flex items-center gap-2 rounded-[6px] border border-[#f0b90b]/30 bg-[#f0b90b]/10 px-3 py-2 text-[12px] text-[#f0b90b]">
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                <span>
-                  Add <code className="font-mono">GROQ_API_KEY</code> to{" "}
-                  <code className="font-mono">.env</code> to enable live strategy drafting.
-                </span>
-              </div>
-            )}
-
-            {fallbackNotice && (
-              <div className="mb-3 flex items-center gap-2 rounded-[6px] border border-[#5e6ad2]/35 bg-[#5e6ad2]/10 px-3 py-2 font-mono text-[11px] text-[#a5b0ff]">
-                <ArrowRightLeft className="h-3.5 w-3.5 shrink-0" />
-                <span>{fallbackNotice}</span>
-              </div>
-            )}
-
-            {(exhaustedBanner || allExhausted) && (
-              <div className="mb-3 flex items-start gap-2 rounded-[6px] border border-[#f6465d]/35 bg-[#f6465d]/10 px-3 py-2 text-[12px] text-[#f6465d]">
-                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
-                <div>
-                  <div className="font-medium">All 3 Groq Free-Tier Models Reached Daily Cap</div>
-                  <p className="mt-0.5 text-[11px] opacity-85">
-                    {exhaustedBanner?.detail ||
-                      "All free-tier models reached their daily request limit."}
-                    {exhaustedBanner?.earliestResetUtc
-                      ? ` Earliest reset (UTC): ${exhaustedBanner.earliestResetUtc}`
-                      : ""}
-                  </p>
+          {(exhaustedBanner || allExhausted) && (
+            <div className="mb-3 flex items-start gap-2.5 rounded-2xl border border-rose-400/35 bg-rose-500/12 px-3.5 py-2.5 text-xs text-rose-100">
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-rose-300" />
+              <div>
+                <div className="font-semibold text-rose-200">
+                  All 3 Groq Free-Tier Models Reached Daily Cap
                 </div>
+                <p className="mt-0.5 text-rose-100/80">
+                  {exhaustedBanner?.detail ||
+                    "All free-tier models in the pool reached their daily limit."}
+                  {exhaustedBanner?.earliestResetUtc
+                    ? ` Earliest reset (UTC): ${exhaustedBanner.earliestResetUtc}`
+                    : ""}
+                </p>
               </div>
-            )}
+            </div>
+          )}
 
-            {/* Agentic Conversation Thread */}
-            {expanded && (messages.length > 0 || busy) && (
-              <div
-                ref={scrollContainerRef}
-                className="mb-3.5 max-h-[360px] space-y-2.5 overflow-y-auto border-b border-[#22252b] pb-3.5 pr-1"
+          {/* Optional Auto-Fallback & Pool Status Strip */}
+          <AnimatePresence>
+            {showSettingsRow && (
+              <motion.div
+                initial={reducedMotion ? false : { opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: "auto" }}
+                exit={reducedMotion ? undefined : { opacity: 0, height: 0 }}
+                className="mb-3 overflow-hidden"
               >
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/8 bg-white/[0.03] px-3.5 py-2.5 text-xs">
+                  <label className="inline-flex cursor-pointer items-center gap-2 font-mono text-[11px] text-zinc-200">
+                    <input
+                      type="checkbox"
+                      checked={autoFallback}
+                      onChange={(e) => setAutoFallback(e.target.checked)}
+                      className="h-3.5 w-3.5 accent-violet-400"
+                    />
+                    <span>Auto-fallback on limit</span>
+                    <span className="text-zinc-500">
+                      (gpt-oss-120b &rarr; qwen3.8-27b &rarr; gpt-oss-20b)
+                    </span>
+                  </label>
+
+                  <div className="flex flex-wrap items-center gap-2 font-mono text-[10px]">
+                    {modelPool.map((m) => (
+                      <span
+                        key={m.model_id}
+                        className={`rounded-full border px-2 py-0.5 ${
+                          m.exhausted
+                            ? "border-rose-400/35 bg-rose-500/15 text-rose-200"
+                            : "border-white/10 bg-white/[0.03] text-zinc-300"
+                        }`}
+                      >
+                        {m.label}:{" "}
+                        {m.exhausted
+                          ? "Cap hit"
+                          : m.remaining_requests !== null
+                          ? `${m.remaining_requests}/${m.rpd_limit}`
+                          : "100 RPD"}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* Live Agentic Conversation Thread (unfolds smoothly above the prompt input) */}
+          {expanded && (messages.length > 0 || busy) && (
+            <div
+              ref={scrollContainerRef}
+              className="mb-4 max-h-[380px] space-y-3 overflow-y-auto border-b border-white/8 pb-4 pr-1"
+            >
+              <AnimatePresence initial={false}>
                 {messages.map((msg) => {
                   const isUser = msg.role === "user";
                   const codeOpen = Boolean(expandedCodeIds[msg.id]);
 
                   return (
-                    <div
+                    <motion.div
                       key={msg.id}
+                      initial={reducedMotion ? false : { opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.22 }}
                       className={`flex flex-col ${isUser ? "items-end" : "items-start"}`}
                     >
                       <div
-                        className={`rounded-[6px] border px-3.5 py-2.5 text-[13px] leading-[1.55] ${
+                        className={`rounded-2xl px-4 py-3 text-xs leading-relaxed ${
                           isUser
-                            ? "max-w-[82%] border-[#313640] bg-[#1b1e23] text-[#f3f4f6]"
+                            ? "max-w-[85%] rounded-br-md border border-orange-300/30 bg-gradient-to-br from-orange-500/15 via-violet-500/15 to-sky-500/15 text-zinc-50 backdrop-blur-md"
                             : msg.error
-                            ? "w-full border-[#f6465d]/35 bg-[#f6465d]/10 text-[#f3f4f6]"
-                            : "w-full border-[#22252b] bg-[#141619] text-[#d0d6e0]"
+                            ? "w-full rounded-bl-md border border-rose-400/30 bg-rose-500/10 text-rose-100"
+                            : "w-full rounded-bl-md border border-white/10 bg-white/[0.035] text-zinc-200 backdrop-blur-md"
                         }`}
                       >
-                        <div className="mb-1 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-[#68707d]">
-                          <span className="flex flex-wrap items-center gap-2">
-                            <span className={isUser ? "text-[#a1a7b3]" : "text-[#f3f4f6]"}>
-                              {isUser ? "You" : "QuantBench Agent"}
-                            </span>
-                            {msg.modelUsed && <span>{msg.modelUsed}</span>}
-                            {msg.action === "build_and_test" && (
-                              <span className="rounded-[3px] border border-[#0ecb81]/25 bg-[#0ecb81]/10 px-1.5 py-0.5 text-[9px] text-[#0ecb81]">
-                                BUILD &amp; BACKTEST
-                              </span>
+                        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-zinc-500">
+                          <span className="flex flex-wrap items-center gap-1.5">
+                            {isUser ? (
+                              <span className="text-orange-200">You</span>
+                            ) : (
+                              <>
+                                <Sparkles className="h-3 w-3 text-violet-300" />
+                                <span className="text-zinc-200">QuantBench Agent</span>
+                                {msg.modelUsed && (
+                                  <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[9px] text-zinc-300">
+                                    {msg.modelUsed}
+                                  </span>
+                                )}
+                                {msg.action === "build_and_test" && (
+                                  <span className="rounded-full bg-emerald-400/15 px-2 py-0.5 text-[9px] text-emerald-200">
+                                    Build &amp; Test
+                                  </span>
+                                )}
+                                {msg.fallbackTriggered && (
+                                  <span className="rounded-full bg-violet-400/20 px-2 py-0.5 text-[9px] text-violet-200">
+                                    Auto-Fallback
+                                  </span>
+                                )}
+                              </>
                             )}
                           </span>
                           <span>{msg.timestamp}</span>
                         </div>
 
-                        <div className="whitespace-pre-wrap break-words">{msg.text}</div>
+                        <div className="whitespace-pre-wrap break-words text-[13px] leading-relaxed">
+                          {msg.text}
+                        </div>
 
-                        {/* Live Agreed Strategy Rules Panel */}
+                        {/* Live Strategy Rule Brief Card (while collaborating before/during build) */}
                         {!isUser &&
                           msg.strategyBrief &&
                           (msg.strategyBrief.summary ||
                             msg.strategyBrief.entry_rules.length > 0 ||
                             msg.strategyBrief.exit_rules.length > 0) && (
-                            <div className="mt-3 rounded-[6px] border border-[#22252b] bg-[#0f1012] p-3">
-                              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#22252b] pb-2">
-                                <span className="font-mono text-[10px] font-medium text-[#a1a7b3] uppercase">
-                                  Strategy Specification Draft
+                            <div className="mt-3 rounded-2xl border border-violet-300/25 bg-black/40 p-3">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="font-mono text-[10px] font-semibold text-violet-200 uppercase">
+                                  Agreed Strategy Rules
                                 </span>
-                                <span className="font-mono text-[11px] text-[#f3f4f6]">
-                                  {msg.strategyBrief.symbol || context.symbol} ·{" "}
+                                <span className="rounded-full border border-white/10 bg-white/[0.05] px-2 py-0.5 font-mono text-[10px] text-zinc-200">
+                                  {msg.strategyBrief.symbol || context.symbol} &bull;{" "}
                                   {(msg.strategyBrief.timeframe || context.timeframe).toUpperCase()}{" "}
-                                  · {msg.strategyBrief.lookback_days || context.lookbackDays}d
+                                  &bull; {msg.strategyBrief.lookback_days || context.lookbackDays}d
                                 </span>
                               </div>
                               {msg.strategyBrief.summary && (
-                                <p className="mt-2 text-[12px] text-[#a1a7b3]">
+                                <p className="mt-1.5 text-xs text-zinc-300">
                                   {msg.strategyBrief.summary}
                                 </p>
                               )}
                               <div className="mt-2.5 grid gap-3 sm:grid-cols-3">
                                 {msg.strategyBrief.entry_rules.length > 0 && (
                                   <div>
-                                    <div className="font-mono text-[10px] text-[#0ecb81] uppercase">
+                                    <div className="font-mono text-[10px] text-emerald-300 uppercase">
                                       Entries
                                     </div>
-                                    <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[12px] text-[#d0d6e0]">
+                                    <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11px] text-zinc-300">
                                       {msg.strategyBrief.entry_rules.map((r, i) => (
                                         <li key={i}>{r}</li>
                                       ))}
@@ -682,10 +632,10 @@ export default function GroqStrategyStudio({
                                 )}
                                 {msg.strategyBrief.exit_rules.length > 0 && (
                                   <div>
-                                    <div className="font-mono text-[10px] text-[#5e6ad2] uppercase">
+                                    <div className="font-mono text-[10px] text-sky-300 uppercase">
                                       Exits
                                     </div>
-                                    <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[12px] text-[#d0d6e0]">
+                                    <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11px] text-zinc-300">
                                       {msg.strategyBrief.exit_rules.map((r, i) => (
                                         <li key={i}>{r}</li>
                                       ))}
@@ -694,10 +644,10 @@ export default function GroqStrategyStudio({
                                 )}
                                 {msg.strategyBrief.risk_rules.length > 0 && (
                                   <div>
-                                    <div className="font-mono text-[10px] text-[#f0b90b] uppercase">
+                                    <div className="font-mono text-[10px] text-amber-300 uppercase">
                                       Risk
                                     </div>
-                                    <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[12px] text-[#d0d6e0]">
+                                    <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11px] text-zinc-300">
                                       {msg.strategyBrief.risk_rules.map((r, i) => (
                                         <li key={i}>{r}</li>
                                       ))}
@@ -707,97 +657,93 @@ export default function GroqStrategyStudio({
                               </div>
 
                               {msg.action === "converse" && !msg.backtestRunId && (
-                                <div className="mt-3 border-t border-[#22252b] pt-2.5">
+                                <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-white/8 pt-2.5">
                                   <button
                                     type="button"
                                     disabled={busy}
                                     onClick={() =>
                                       void sendMessage(
-                                        "These rules look good — code, smoke-test, register, and backtest this strategy now on the 2-year Massive feed."
+                                        "These rules look great — code, smoke-test, register, and backtest this strategy now on the 2-year Massive feed."
                                       )
                                     }
-                                    className="inline-flex items-center gap-1.5 rounded-[5px] bg-[#f3f4f6] px-3 py-1.5 text-[12px] font-medium text-[#08090a] transition-colors hover:bg-white"
+                                    className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-orange-400 via-violet-500 to-sky-400 px-3.5 py-1.5 font-mono text-[11px] font-semibold text-white shadow-[0_0_20px_rgba(139,92,246,0.4)] transition hover:brightness-110"
                                   >
                                     <Wand2 className="h-3.5 w-3.5" />
-                                    <span>Approve Rules &amp; Backtest</span>
+                                    <span>Approve Rules &amp; Backtest Now</span>
                                   </button>
                                 </div>
                               )}
                             </div>
                           )}
 
-                        {/* Auto-Backtest Results Strip */}
+                        {/* Auto-Backtest Telemetry Banner */}
                         {msg.backtestMetrics && msg.registeredName && (
-                          <div className="mt-3 grid grid-cols-2 gap-px overflow-hidden rounded-[6px] border border-[#22252b] bg-[#22252b] font-mono text-[11px] sm:grid-cols-4">
-                            <div className="bg-[#0f1012] p-2.5">
-                              <div className="text-[10px] text-[#68707d]">RETURN</div>
-                              <div
-                                className={`mt-0.5 font-medium tabular-nums ${
-                                  msg.backtestMetrics.total_return_pct >= 0
-                                    ? "text-[#0ecb81]"
-                                    : "text-[#f6465d]"
-                                }`}
-                              >
+                          <div className="mt-3 grid grid-cols-2 gap-2 rounded-2xl border border-emerald-300/30 bg-emerald-400/10 p-3 font-mono text-[11px] sm:grid-cols-4">
+                            <div>
+                              <div className="text-[9px] text-emerald-200/75 uppercase">Return</div>
+                              <div className="mt-0.5 font-semibold text-white tabular-nums">
                                 {msg.backtestMetrics.total_return_pct >= 0 ? "+" : ""}
                                 {msg.backtestMetrics.total_return_pct.toFixed(2)}%
                               </div>
                             </div>
-                            <div className="bg-[#0f1012] p-2.5">
-                              <div className="text-[10px] text-[#68707d]">SHARPE</div>
-                              <div className="mt-0.5 font-medium text-[#f3f4f6] tabular-nums">
+                            <div>
+                              <div className="text-[9px] text-emerald-200/75 uppercase">Sharpe</div>
+                              <div className="mt-0.5 font-semibold text-white tabular-nums">
                                 {msg.backtestMetrics.sharpe_ratio.toFixed(2)}
                               </div>
                             </div>
-                            <div className="bg-[#0f1012] p-2.5">
-                              <div className="text-[10px] text-[#68707d]">MAX DD</div>
-                              <div className="mt-0.5 font-medium text-[#f6465d] tabular-nums">
+                            <div>
+                              <div className="text-[9px] text-emerald-200/75 uppercase">Max DD</div>
+                              <div className="mt-0.5 font-semibold text-white tabular-nums">
                                 -{Math.abs(msg.backtestMetrics.max_drawdown_pct).toFixed(2)}%
                               </div>
                             </div>
-                            <div className="bg-[#0f1012] p-2.5">
-                              <div className="text-[10px] text-[#68707d]">TRADES</div>
-                              <div className="mt-0.5 font-medium text-[#f3f4f6] tabular-nums">
-                                {msg.backtestMetrics.trade_count} ({msg.backtestMetrics.win_rate_pct.toFixed(1)}% WR)
+                            <div>
+                              <div className="text-[9px] text-emerald-200/75 uppercase">Trades</div>
+                              <div className="mt-0.5 font-semibold text-white tabular-nums">
+                                {msg.backtestMetrics.trade_count} (WR{" "}
+                                {msg.backtestMetrics.win_rate_pct.toFixed(1)}%)
                               </div>
                             </div>
                           </div>
                         )}
 
-                        {/* AST / Smoke Verification & Python Inspector */}
+                        {/* AST / Smoke Verification & Code Inspector (only when code ran) */}
                         {msg.draft &&
                           (msg.draft.ast_validation ||
                             msg.draft.strategy_spec ||
                             msg.draft.python_code) && (
-                            <div className="mt-3 space-y-2 border-t border-[#22252b] pt-2.5">
+                            <div className="mt-3 space-y-2.5 border-t border-white/10 pt-3">
                               {msg.draft.ast_validation && (
                                 <div className="flex flex-wrap items-center gap-2 font-mono text-[10px]">
                                   <span
-                                    className={`inline-flex items-center gap-1 rounded-[4px] border px-2 py-0.5 ${
+                                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 ${
                                       msg.draft.ast_validation.valid
-                                        ? "border-[#0ecb81]/25 bg-[#0ecb81]/10 text-[#0ecb81]"
-                                        : "border-[#f6465d]/30 bg-[#f6465d]/10 text-[#f6465d]"
+                                        ? "border-emerald-300/35 bg-emerald-400/12 text-emerald-200"
+                                        : "border-rose-400/35 bg-rose-500/12 text-rose-200"
                                     }`}
                                   >
                                     {msg.draft.ast_validation.valid ? (
-                                      <ShieldCheck className="h-3 w-3" />
+                                      <ShieldCheck className="h-3.5 w-3.5" />
                                     ) : (
-                                      <ShieldAlert className="h-3 w-3" />
+                                      <ShieldAlert className="h-3.5 w-3.5" />
                                     )}
                                     <span>
-                                      AST: {msg.draft.ast_validation.valid ? "PASSED" : "BLOCKED"}
+                                      AST Allowlist:{" "}
+                                      {msg.draft.ast_validation.valid ? "PASSED" : "BLOCKED"}
                                     </span>
                                   </span>
 
                                   <span
-                                    className={`inline-flex items-center gap-1 rounded-[4px] border px-2 py-0.5 ${
+                                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 ${
                                       msg.draft.smoke_test?.passed
-                                        ? "border-[#0ecb81]/25 bg-[#0ecb81]/10 text-[#0ecb81]"
-                                        : "border-[#22252b] bg-[#0f1012] text-[#68707d]"
+                                        ? "border-emerald-300/35 bg-emerald-400/12 text-emerald-200"
+                                        : "border-white/10 bg-white/[0.03] text-zinc-400"
                                     }`}
                                   >
-                                    <CheckCircle2 className="h-3 w-3" />
+                                    <CheckCircle2 className="h-3.5 w-3.5" />
                                     <span>
-                                      Pytest:{" "}
+                                      Pytest Smoke:{" "}
                                       {msg.draft.smoke_test
                                         ? msg.draft.smoke_test.passed
                                           ? "PASSED"
@@ -807,8 +753,9 @@ export default function GroqStrategyStudio({
                                   </span>
 
                                   {msg.registeredName && (
-                                    <span className="rounded-[4px] border border-[#5e6ad2]/35 bg-[#5e6ad2]/10 px-2 py-0.5 text-[#a5b0ff]">
-                                      Registered: {msg.registeredName}
+                                    <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-300/35 bg-violet-400/15 px-2.5 py-1 text-violet-200">
+                                      <Play className="h-3 w-3" />
+                                      <span>Registered: {msg.registeredName}</span>
                                     </span>
                                   )}
                                 </div>
@@ -824,12 +771,13 @@ export default function GroqStrategyStudio({
                                         [msg.id]: !prev[msg.id],
                                       }))
                                     }
-                                    className="flex w-full items-center justify-between rounded-[5px] border border-[#22252b] bg-[#0f1012] px-3 py-1.5 font-mono text-[11px] text-[#a1a7b3] transition-colors hover:border-[#313640] hover:text-[#f3f4f6]"
+                                    className="flex w-full items-center justify-between rounded-xl border border-white/10 bg-black/50 px-3 py-2 font-mono text-[11px] text-zinc-300 transition hover:border-violet-300/40"
                                   >
                                     <span className="inline-flex items-center gap-1.5">
-                                      <Code2 className="h-3.5 w-3.5 text-[#5e6ad2]" />
+                                      <Code2 className="h-3.5 w-3.5 text-violet-300" />
                                       <span>
-                                        {msg.draft.strategy_spec?.name || "strategy"}.py
+                                        Inspect Generated Python Module (
+                                        {msg.draft.strategy_spec?.name || "strategy"}.py)
                                       </span>
                                     </span>
                                     {codeOpen ? (
@@ -840,7 +788,7 @@ export default function GroqStrategyStudio({
                                   </button>
 
                                   {codeOpen && (
-                                    <pre className="mt-2 max-h-60 overflow-auto rounded-[5px] border border-[#22252b] bg-[#08090a] p-3 font-mono text-[11px] leading-relaxed text-[#d0d6e0]">
+                                    <pre className="mt-2 max-h-60 overflow-auto rounded-xl border border-white/10 bg-black/75 p-3 font-mono text-[11px] leading-relaxed text-zinc-200">
                                       <code>{msg.draft.python_code}</code>
                                     </pre>
                                   )}
@@ -848,35 +796,37 @@ export default function GroqStrategyStudio({
                               )}
 
                               {msg.draft.ready_to_register && !msg.registeredName && (
-                                <button
-                                  type="button"
-                                  disabled={registeringId === msg.id}
-                                  onClick={() =>
-                                    void handleRegisterFromCard(msg.id, msg.draft!, true)
-                                  }
-                                  className="inline-flex items-center gap-1.5 rounded-[5px] bg-[#f3f4f6] px-3 py-1.5 text-[12px] font-medium text-[#08090a] transition-colors hover:bg-white disabled:opacity-45"
-                                >
-                                  {registeringId === msg.id ? (
-                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                  ) : (
-                                    <Play className="h-3.5 w-3.5" />
-                                  )}
-                                  <span>Register &amp; Backtest</span>
-                                </button>
+                                <div className="flex flex-wrap items-center gap-2 pt-1">
+                                  <button
+                                    type="button"
+                                    disabled={registeringId === msg.id}
+                                    onClick={() =>
+                                      void handleRegisterFromCard(msg.id, msg.draft!, true)
+                                    }
+                                    className="inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-1.5 font-mono text-xs font-semibold text-zinc-950 transition hover:bg-violet-100 disabled:opacity-50"
+                                  >
+                                    {registeringId === msg.id ? (
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                      <Play className="h-3.5 w-3.5" />
+                                    )}
+                                    <span>Register &amp; Backtest Now</span>
+                                  </button>
+                                </div>
                               )}
                             </div>
                           )}
 
-                        {/* Contextual Quick-Reply Buttons */}
+                        {/* Contextual Quick-Reply Chips from the Agent */}
                         {!isUser && msg.quickReplies && msg.quickReplies.length > 0 && (
-                          <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-[#22252b] pt-2.5">
+                          <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-white/8 pt-2.5">
                             {msg.quickReplies.map((chip) => (
                               <button
                                 key={chip}
                                 type="button"
                                 disabled={busy}
                                 onClick={() => void sendMessage(chip)}
-                                className="rounded-[5px] border border-[#22252b] bg-[#0f1012] px-2.5 py-1 text-[11px] text-[#a1a7b3] transition-colors hover:border-[#313640] hover:text-[#f3f4f6] disabled:opacity-45"
+                                className="rounded-full border border-white/12 bg-white/[0.04] px-3 py-1 font-mono text-[10px] text-zinc-200 transition hover:border-violet-300/45 hover:bg-violet-500/15 hover:text-white disabled:opacity-50"
                               >
                                 {chip}
                               </button>
@@ -884,64 +834,189 @@ export default function GroqStrategyStudio({
                           </div>
                         )}
                       </div>
-                    </div>
+                    </motion.div>
                   );
                 })}
+              </AnimatePresence>
 
-                {busy && (
-                  <div className="inline-flex items-center gap-2 rounded-[5px] border border-[#22252b] bg-[#141619] px-3 py-2 font-mono text-[11px] text-[#a1a7b3]">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#5e6ad2]" />
-                    <span>{busyStage}</span>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Clean Command Input Row */}
-            <form onSubmit={handleSubmit} className="flex items-end gap-2.5">
-              <textarea
-                rows={2}
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    void sendMessage(input);
-                  }
-                }}
-                placeholder={`Describe a ${context.symbol} strategy, refine rules, or ask a quant question…`}
-                className="w-full resize-none bg-transparent text-[14px] leading-relaxed text-[#f3f4f6] placeholder:text-[#68707d] outline-none"
-              />
-              <button
-                type="submit"
-                disabled={busy || !input.trim()}
-                aria-label="Send message to Strategy Agent"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] bg-[#f3f4f6] text-[#08090a] transition-colors hover:bg-white disabled:opacity-35"
-              >
-                {busy ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <ArrowUp className="h-4 w-4" />
-                )}
-              </button>
-            </form>
-
-            {/* Quiet Starter Prompts Row */}
-            <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-[#22252b] pt-3">
-              {starterPrompts.map((p) => (
-                <button
-                  key={p.label}
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void sendMessage(p.prompt)}
-                  className="rounded-[5px] border border-[#22252b] bg-[#141619] px-2.5 py-1 text-[11px] text-[#a1a7b3] transition-colors hover:border-[#313640] hover:text-[#f3f4f6] disabled:opacity-45"
-                >
-                  {p.label}
-                </button>
-              ))}
+              {busy && (
+                <div className="inline-flex items-center gap-2.5 rounded-2xl border border-violet-300/30 bg-violet-400/12 px-4 py-2.5 font-mono text-xs text-violet-100">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-violet-300" />
+                  <span>{busyStage}</span>
+                </div>
+              )}
             </div>
-          </div>
+          )}
+
+          {/* Prompt Input Surface */}
+          <form onSubmit={handleSubmit}>
+            <textarea
+              rows={2}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  void sendMessage(input);
+                }
+              }}
+              placeholder={`Ask a quant question or describe a ${context.symbol} strategy (e.g. "I want a London breakout with 1.5x ATR stop and 2R target")…`}
+              className="w-full resize-none bg-transparent text-sm leading-relaxed text-white placeholder:text-zinc-500 outline-none sm:text-[15px]"
+            />
+
+            {/* Bottom Toolbar Inside the Animated Border Box (NeuroPilot Style) */}
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 border-t border-white/8 pt-3">
+              <div className="flex flex-wrap items-center gap-2">
+                {/* Model Selector Pill */}
+                <div className="liquid-pill inline-flex items-center gap-1.5 rounded-full px-3 py-1.5">
+                  <Cpu className="h-3.5 w-3.5 text-violet-300" />
+                  <select
+                    aria-label="Select Groq model"
+                    value={selectedModel}
+                    onChange={(e) => setSelectedModel(e.target.value)}
+                    className="cursor-pointer bg-transparent pr-1 font-mono text-[11px] font-medium text-zinc-100 outline-none"
+                  >
+                    {modelPool.map((m) => {
+                      const quotaTag = m.exhausted
+                        ? "Exhausted"
+                        : m.remaining_requests !== null
+                        ? `${m.remaining_requests}/${m.rpd_limit}`
+                        : m.label;
+                      return (
+                        <option
+                          key={m.model_id}
+                          value={m.model_id}
+                          className="bg-[#0D0A18] text-zinc-100"
+                        >
+                          {m.model_id} ({quotaTag})
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+
+                {/* Auto-Backtest Toggle Pill */}
+                <button
+                  type="button"
+                  onClick={() => setAutoBacktest((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 font-mono text-[11px] font-medium transition ${
+                    autoBacktest
+                      ? "border-emerald-300/35 bg-emerald-400/12 text-emerald-200"
+                      : "border-white/10 bg-white/[0.03] text-zinc-400 hover:text-white"
+                  }`}
+                >
+                  <Bot className="h-3.5 w-3.5" />
+                  <span>Auto-Backtest: {autoBacktest ? "ON" : "OFF"}</span>
+                </button>
+
+                {/* Active Feed Context Pill */}
+                <span className="hidden items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 font-mono text-[10px] text-zinc-300 md:inline-flex">
+                  <span className="h-1.5 w-1.5 rounded-full bg-cyan-300" />
+                  <span>
+                    {context.symbol} &bull; {context.timeframe.toUpperCase()} &bull;{" "}
+                    {context.lookbackDays >= 700 ? "2Y" : `${context.lookbackDays}d`} &bull; 1:
+                    {context.leverage}
+                  </span>
+                </span>
+
+                {/* Compact Quota Pill */}
+                <span
+                  data-testid="groq-quota-badge"
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[10px] ${
+                    allExhausted
+                      ? "border-rose-400/40 bg-rose-500/15 text-rose-200"
+                      : groqConfigured
+                      ? "border-emerald-300/30 bg-emerald-400/12 text-emerald-200"
+                      : "border-amber-300/30 bg-amber-400/10 text-amber-200"
+                  }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      allExhausted
+                        ? "bg-rose-400"
+                        : groqConfigured
+                        ? "bg-emerald-300"
+                        : "bg-amber-300"
+                    }`}
+                  />
+                  <span>
+                    {lastModelUsed.split("/")[1] || lastModelUsed} &bull; {remainingDailyText}
+                  </span>
+                </span>
+              </div>
+
+              {/* Right Action Controls + Glowing Orange-Coral Submit Arrow */}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowSettingsRow((v) => !v)}
+                  title="Model failover settings"
+                  aria-label="Toggle rate-limit failover settings"
+                  className={`flex h-8 w-8 items-center justify-center rounded-full border transition ${
+                    showSettingsRow
+                      ? "border-violet-300/45 bg-violet-400/20 text-violet-200"
+                      : "border-white/10 bg-white/[0.03] text-zinc-400 hover:border-white/25 hover:text-white"
+                  }`}
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                </button>
+
+                {messages.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMessages([]);
+                        setFallbackNotice(null);
+                      }}
+                      title="Clear conversation"
+                      aria-label="Reset conversation"
+                      className="flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-white/[0.03] text-zinc-400 transition hover:border-white/25 hover:text-white"
+                    >
+                      <Clock className="h-3.5 w-3.5" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={onToggleExpanded}
+                      className="rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 font-mono text-[10px] text-zinc-400 transition hover:border-white/25 hover:text-white"
+                    >
+                      {expanded ? "Hide Thread" : `Show (${messages.length})`}
+                    </button>
+                  </>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={busy || !input.trim()}
+                  aria-label="Send message to Strategy Agent"
+                  className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-orange-400 via-orange-500 to-rose-500 text-white shadow-[0_0_24px_rgba(249,115,22,0.55)] transition hover:scale-105 hover:brightness-110 disabled:opacity-40"
+                >
+                  {busy ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <ArrowUp className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
+            </div>
+          </form>
         </div>
+      </div>
+
+      {/* Centered Suggestion Pills Below the Glowing Hero Box (NeuroPilot Style) */}
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+        {heroPills.map((pill) => (
+          <button
+            key={pill.label}
+            type="button"
+            disabled={busy}
+            onClick={() => void sendMessage(pill.prompt)}
+            className="rounded-full border border-white/10 bg-white/[0.035] px-3.5 py-1.5 font-mono text-[11px] text-zinc-300 backdrop-blur-md transition hover:border-violet-300/40 hover:bg-white/[0.08] hover:text-white disabled:opacity-45"
+          >
+            {pill.label}
+          </button>
+        ))}
       </div>
     </section>
   );

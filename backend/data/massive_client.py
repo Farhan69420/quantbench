@@ -43,6 +43,13 @@ CANONICAL_SCHEMA: dict[str, pl.DataType] = {
     "spread_bps": pl.Float64,
 }
 
+TIMEFRAME_TO_MASSIVE_RANGE: dict[str, tuple[int, str]] = {
+    "1m": (1, "minute"),
+    "5m": (5, "minute"),
+    "15m": (15, "minute"),
+    "1h": (1, "hour"),
+}
+
 
 @dataclass(frozen=True)
 class FetchResult:
@@ -328,7 +335,7 @@ class MassiveClient:
         symbols_cfg: SymbolsFileConfig | None = None,
         broker_cfg: BrokerFileConfig | None = None,
         timeout_seconds: float = 30.0,
-        max_retries: int = 5,
+        max_retries: int = 8,
     ) -> None:
         self.settings = settings or get_settings()
         self.symbols_cfg = symbols_cfg or load_symbols_config()
@@ -347,24 +354,28 @@ class MassiveClient:
         url: str,
         params: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        delay = 1.0
+        delay = 15.0
         last_error: Exception | None = None
         for attempt in range(self.max_retries):
             try:
                 resp = client.get(url, params=params, headers=self._headers())
                 if resp.status_code == 429 or resp.status_code >= 500:
                     retry_after = resp.headers.get("Retry-After")
-                    sleep_sec = float(retry_after) if retry_after and retry_after.isdigit() else delay
-                    time.sleep(min(sleep_sec, 30.0))
-                    delay *= 2.0
+                    if retry_after and retry_after.replace(".", "", 1).isdigit():
+                        sleep_sec = float(retry_after)
+                    elif resp.status_code == 429:
+                        sleep_sec = min(delay, 65.0)
+                    else:
+                        sleep_sec = min(2.0 * (2**attempt), 30.0)
+                    time.sleep(sleep_sec)
+                    delay = min(delay + 15.0, 65.0)
                     continue
                 resp.raise_for_status()
                 return resp.json()
             except httpx.HTTPError as exc:
                 last_error = exc
                 if attempt + 1 < self.max_retries:
-                    time.sleep(min(delay, 30.0))
-                    delay *= 2.0
+                    time.sleep(min(2.0 * (2**attempt), 30.0))
                 else:
                     raise
         if last_error is not None:
@@ -378,12 +389,17 @@ class MassiveClient:
         end_utc: datetime,
         spread_bps: float,
         zero_volume: bool = False,
+        timeframe: str = "5m",
+        page_pause_seconds: float = 0.0,
     ) -> pl.DataFrame:
+        if timeframe not in TIMEFRAME_TO_MASSIVE_RANGE:
+            raise ValueError(f"Unsupported Massive timeframe: {timeframe}")
+        mult, span = TIMEFRAME_TO_MASSIVE_RANGE[timeframe]
         from_ms = int(start_utc.timestamp() * 1000)
         to_ms = int(end_utc.timestamp() * 1000)
         url = (
             f"{self.settings.massive_base_url}"
-            f"/v2/aggs/ticker/{ticker}/range/1/minute/{from_ms}/{to_ms}"
+            f"/v2/aggs/ticker/{ticker}/range/{mult}/{span}/{from_ms}/{to_ms}"
         )
         params: dict[str, Any] | None = {
             "adjusted": "true",
@@ -396,6 +412,8 @@ class MassiveClient:
             next_url: str | None = url
             first_page = True
             while next_url:
+                if not first_page and page_pause_seconds > 0:
+                    time.sleep(page_pause_seconds)
                 payload = self._request_with_backoff(
                     client,
                     next_url,
@@ -426,26 +444,61 @@ class MassiveClient:
             .sort("timestamp_utc")
         )
 
-    def fetch_1m_bars(
+    def fetch_bars(
         self,
         symbol: str,
         start_utc: datetime,
         end_utc: datetime,
+        timeframe: str = "5m",
         dry_run: bool = False,
         seed: int = 42,
+        page_pause_seconds: float = 0.0,
     ) -> FetchResult:
-        """Fetch 1m bars from Massive API, or deterministic synthetic bars if dry_run/no key."""
+        """Fetch OHLCV bars at the requested base timeframe (5m or 1m) from Massive or synthetic."""
         if symbol not in self.symbols_cfg.symbols:
-            raise ValueError(f"Unknown symbol: {symbol}. Valid: {list(self.symbols_cfg.symbols.keys())}")
+            raise ValueError(
+                f"Unknown symbol: {symbol}. Valid: {list(self.symbols_cfg.symbols.keys())}"
+            )
+        if timeframe not in TIMEFRAME_TO_MASSIVE_RANGE:
+            raise ValueError(f"Unsupported timeframe: {timeframe}")
 
         if dry_run or not self.settings.has_massive_key:
-            return generate_synthetic_1m_bars(
+            base = generate_synthetic_1m_bars(
                 symbol=symbol,
                 start_utc=start_utc,
                 end_utc=end_utc,
                 seed=seed,
                 symbols_cfg=self.symbols_cfg,
                 broker_cfg=self.broker_cfg,
+            )
+            if timeframe == "1m" or base.df.height == 0:
+                return base
+            resampled = (
+                base.df.group_by_dynamic(
+                    index_column="timestamp_utc",
+                    every=timeframe,
+                    closed="left",
+                    label="left",
+                )
+                .agg(
+                    [
+                        pl.col("open").first().alias("open"),
+                        pl.col("high").max().alias("high"),
+                        pl.col("low").min().alias("low"),
+                        pl.col("close").last().alias("close"),
+                        pl.col("volume").sum().alias("volume"),
+                        pl.col("spread_bps").mean().alias("spread_bps"),
+                    ]
+                )
+                .sort("timestamp_utc")
+            )
+            return FetchResult(
+                symbol=symbol,
+                df=resampled,
+                data_source=base.data_source,
+                source_ticker=base.source_ticker,
+                roll_events=base.roll_events,
+                warnings=base.warnings,
             )
 
         sym_src = self.symbols_cfg.symbols[symbol]
@@ -464,6 +517,8 @@ class MassiveClient:
                     start_utc=seg_start,
                     end_utc=seg_end,
                     spread_bps=sym_brk.spread_bps,
+                    timeframe=timeframe,
+                    page_pause_seconds=page_pause_seconds,
                 )
                 if seg_df.height > 0:
                     frames.append(seg_df)
@@ -480,6 +535,8 @@ class MassiveClient:
                 end_utc=end_utc,
                 spread_bps=sym_brk.spread_bps,
                 zero_volume=(sym_src.volume_semantics == "index_no_volume"),
+                timeframe=timeframe,
+                page_pause_seconds=page_pause_seconds,
             )
 
         return FetchResult(
@@ -489,6 +546,24 @@ class MassiveClient:
             source_ticker=sym_src.massive_ticker,
             roll_events=roll_events,
             warnings=warnings,
+        )
+
+    def fetch_1m_bars(
+        self,
+        symbol: str,
+        start_utc: datetime,
+        end_utc: datetime,
+        dry_run: bool = False,
+        seed: int = 42,
+    ) -> FetchResult:
+        """Backwards-compatible wrapper fetching 1m bars."""
+        return self.fetch_bars(
+            symbol=symbol,
+            start_utc=start_utc,
+            end_utc=end_utc,
+            timeframe="1m",
+            dry_run=dry_run,
+            seed=seed,
         )
 
     def probe_symbol(

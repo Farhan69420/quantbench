@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -68,16 +69,14 @@ def validate_bars_df(df: pl.DataFrame) -> pl.DataFrame:
     return normalized.unique(subset=["timestamp_utc"], keep="last").sort("timestamp_utc")
 
 
-def resample_from_1m(df_1m: pl.DataFrame, target_timeframe: str) -> pl.DataFrame:
-    """Derive 5m, 15m, or 1h OHLCV bars locally from 1m bars without inventing gap bars."""
+def resample_bars(df_base: pl.DataFrame, target_timeframe: str) -> pl.DataFrame:
+    """Derive higher OHLCV timeframes (5m, 15m, 1h) locally without inventing gap bars."""
     if target_timeframe not in TIMEFRAME_TO_POLARS_EVERY:
         raise ValueError(f"Unsupported timeframe: {target_timeframe}")
-    if target_timeframe == "1m":
-        return validate_bars_df(df_1m)
-    if df_1m.height == 0:
+    if df_base.height == 0:
         return empty_bars_df()
 
-    df_clean = validate_bars_df(df_1m)
+    df_clean = validate_bars_df(df_base)
     every = TIMEFRAME_TO_POLARS_EVERY[target_timeframe]
     resampled = (
         df_clean.group_by_dynamic(
@@ -99,6 +98,13 @@ def resample_from_1m(df_1m: pl.DataFrame, target_timeframe: str) -> pl.DataFrame
         .sort("timestamp_utc")
     )
     return validate_bars_df(resampled)
+
+
+def resample_from_1m(df_1m: pl.DataFrame, target_timeframe: str) -> pl.DataFrame:
+    """Derive 5m, 15m, or 1h OHLCV bars locally from 1m bars without inventing gap bars."""
+    if target_timeframe == "1m":
+        return validate_bars_df(df_1m)
+    return resample_bars(df_1m, target_timeframe)
 
 
 def compute_data_hash(df: pl.DataFrame) -> str:
@@ -340,6 +346,11 @@ class ParquetBarCache:
             df = df.filter(pl.col("timestamp_utc") <= pl.lit(e))
         return df
 
+    def clear_symbol_cache(self, symbol: str) -> None:
+        sym_dir = self.base_dir / symbol_storage_name(symbol)
+        if sym_dir.exists():
+            shutil.rmtree(sym_dir)
+
     def ingest_symbol(
         self,
         symbol: str,
@@ -347,30 +358,46 @@ class ParquetBarCache:
         end_utc: datetime,
         dry_run: bool = False,
         client: MassiveClient | None = None,
-        derive_timeframes: Sequence[str] = ("5m", "15m", "1h"),
+        base_timeframe: str = "1m",
+        derive_timeframes: Sequence[str] | None = None,
         seed: int = 42,
+        page_pause_seconds: float = 0.0,
+        replace_synthetic_with_live: bool = True,
     ) -> IngestSummary:
-        """Incrementally fetch missing 1m ranges, deduplicate into Parquet, and derive 5m/15m/1h."""
+        """Incrementally fetch missing base bars (1m or 5m), deduplicate into Parquet, and derive higher TFs."""
+        if derive_timeframes is None:
+            derive_timeframes = ("15m", "1h") if base_timeframe == "5m" else ("5m", "15m", "1h")
+
         start_utc = start_utc.astimezone(timezone.utc).replace(second=0, microsecond=0)
         end_utc = end_utc.astimezone(timezone.utc).replace(second=0, microsecond=0)
-        missing_ranges = self.compute_missing_ranges(symbol, start_utc, end_utc, timeframe="1m")
-
         active_client = client or MassiveClient()
+
+        if (
+            replace_synthetic_with_live
+            and not dry_run
+            and active_client.settings.has_massive_key
+            and self.get_data_source(symbol) == "synthetic"
+        ):
+            self.clear_symbol_cache(symbol)
+
+        missing_ranges = self.compute_missing_ranges(
+            symbol, start_utc, end_utc, timeframe=base_timeframe
+        )
+
         bars_added = 0
         fetched_ranges_iso: list[tuple[str, str]] = []
         warnings: list[str] = []
         last_source = self.get_data_source(symbol)
 
         if not missing_ranges:
-            df_1m_all = self.load_bars(symbol, "1m", start_utc, end_utc)
-            # Ensure derived timeframes exist if missing
+            df_base_all = self.load_bars(symbol, base_timeframe, start_utc, end_utc)
             for tf in derive_timeframes:
-                if not self.list_partition_files(symbol, tf) and df_1m_all.height > 0:
-                    derived_df = resample_from_1m(df_1m_all, tf)
+                if not self.list_partition_files(symbol, tf) and df_base_all.height > 0:
+                    derived_df = resample_bars(df_base_all, tf)
                     self.write_bars(symbol, tf, derived_df, data_source=last_source)
             return IngestSummary(
                 symbol=symbol,
-                timeframe="1m",
+                timeframe=base_timeframe,
                 derived_timeframes=list(derive_timeframes),
                 data_source=last_source,
                 requested_start_utc=start_utc.isoformat(),
@@ -378,36 +405,48 @@ class ParquetBarCache:
                 fetched_ranges=[],
                 skipped_cached=True,
                 bars_added_1m=0,
-                total_bars_1m=df_1m_all.height,
-                data_hash=compute_data_hash(df_1m_all),
+                total_bars_1m=df_base_all.height,
+                data_hash=compute_data_hash(df_base_all),
                 warnings=[],
             )
 
         for rng_start, rng_end in missing_ranges:
-            res = active_client.fetch_1m_bars(
-                symbol=symbol,
-                start_utc=rng_start,
-                end_utc=rng_end,
-                dry_run=dry_run,
-                seed=seed,
-            )
+            if base_timeframe == "1m":
+                res = active_client.fetch_1m_bars(
+                    symbol=symbol,
+                    start_utc=rng_start,
+                    end_utc=rng_end,
+                    dry_run=dry_run,
+                    seed=seed,
+                )
+            else:
+                res = active_client.fetch_bars(
+                    symbol=symbol,
+                    start_utc=rng_start,
+                    end_utc=rng_end,
+                    timeframe=base_timeframe,
+                    dry_run=dry_run,
+                    seed=seed,
+                    page_pause_seconds=page_pause_seconds,
+                )
             last_source = res.data_source
             warnings.extend(res.warnings)
             fetched_ranges_iso.append((rng_start.isoformat(), rng_end.isoformat()))
             if res.df.height > 0:
-                bars_added += self.write_bars(symbol, "1m", res.df, data_source=res.data_source)
+                bars_added += self.write_bars(
+                    symbol, base_timeframe, res.df, data_source=res.data_source
+                )
             self._record_requested_coverage(symbol, rng_start, rng_end)
 
-        # Re-derive 5m, 15m, 1h from the full cached 1m window covering requested range
-        df_1m_range = self.load_bars(symbol, "1m", start_utc, end_utc)
+        df_base_range = self.load_bars(symbol, base_timeframe, start_utc, end_utc)
         for tf in derive_timeframes:
-            if df_1m_range.height > 0:
-                derived_df = resample_from_1m(df_1m_range, tf)
+            if df_base_range.height > 0:
+                derived_df = resample_bars(df_base_range, tf)
                 self.write_bars(symbol, tf, derived_df, data_source=last_source)
 
         return IngestSummary(
             symbol=symbol,
-            timeframe="1m",
+            timeframe=base_timeframe,
             derived_timeframes=list(derive_timeframes),
             data_source=self.get_data_source(symbol),
             requested_start_utc=start_utc.isoformat(),
@@ -415,7 +454,7 @@ class ParquetBarCache:
             fetched_ranges=fetched_ranges_iso,
             skipped_cached=False,
             bars_added_1m=bars_added,
-            total_bars_1m=df_1m_range.height,
-            data_hash=compute_data_hash(df_1m_range),
+            total_bars_1m=df_base_range.height,
+            data_hash=compute_data_hash(df_base_range),
             warnings=sorted(set(warnings)),
         )

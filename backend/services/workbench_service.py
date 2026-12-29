@@ -27,7 +27,8 @@ from backend.strategies.registry import create_strategy, list_strategies
 
 class IngestRequest(BaseModel):
     symbol: str
-    lookback_days: int = Field(default=730, ge=1, le=1825)
+    lookback_days: int = Field(default=725, ge=1, le=1825)
+    base_timeframe: str = Field(default="5m")
     start_utc: str | None = None
     end_utc: str | None = None
     dry_run: bool = False
@@ -209,12 +210,15 @@ class WorkbenchService:
         if req.symbol not in symbols_cfg.symbols:
             raise ValueError(f"Unknown symbol '{req.symbol}'. Valid: {list(symbols_cfg.symbols.keys())}")
         start_dt, end_dt = _parse_window(req.lookback_days, req.start_utc, req.end_utc)
+        derive = ("15m", "1h") if req.base_timeframe == "5m" else ("5m", "15m", "1h")
         summary = self.cache.ingest_symbol(
             symbol=req.symbol,
             start_utc=start_dt,
             end_utc=end_dt,
             dry_run=req.dry_run,
             client=self.client,
+            base_timeframe=req.base_timeframe,
+            derive_timeframes=derive,
             seed=req.seed,
         )
         return {
@@ -241,16 +245,24 @@ class WorkbenchService:
         dry_run: bool,
         seed: int,
     ) -> tuple[pl.DataFrame, str]:
+        base_tf = "1m" if timeframe == "1m" else "5m"
+        derive = ("5m", "15m", "1h") if base_tf == "1m" else ("15m", "1h")
+        cached_source = self.cache.get_data_source(symbol)
+
         df = self.cache.load_bars(symbol, timeframe, start_dt, end_dt)
-        # If cache doesn't cover requested window sufficiently, ingest missing ranges
-        missing = self.cache.compute_missing_ranges(symbol, start_dt, end_dt, timeframe="1m")
-        if df.height == 0 or missing:
+        if not dry_run and cached_source == "massive_live" and df.height > 0:
+            return df, cached_source
+
+        missing = self.cache.compute_missing_ranges(symbol, start_dt, end_dt, timeframe=base_tf)
+        if df.height == 0 or missing or (not dry_run and cached_source == "synthetic"):
             self.cache.ingest_symbol(
                 symbol=symbol,
                 start_utc=start_dt,
                 end_utc=end_dt,
                 dry_run=dry_run,
                 client=self.client,
+                base_timeframe=base_tf,
+                derive_timeframes=derive,
                 seed=seed,
             )
             df = self.cache.load_bars(symbol, timeframe, start_dt, end_dt)

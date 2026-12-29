@@ -38,7 +38,8 @@ import LiquidBackdrop from "./LiquidBackdrop";
 import WorkbenchCharts from "./WorkbenchCharts";
 
 const SYMBOLS = ["XAUUSD", "GBPJPY", "USDCHF", "NQ", "S&P", "BTCUSD"] as const;
-const TIMEFRAMES: Timeframe[] = ["1m", "5m", "15m", "1h"];
+const LIVE_MASSIVE_SYMBOLS = new Set(["XAUUSD", "GBPJPY", "USDCHF", "BTCUSD"]);
+const TIMEFRAMES: Timeframe[] = ["5m", "15m", "1h"];
 
 type NavSection = "overview" | "agent" | "charts" | "journal";
 
@@ -60,12 +61,12 @@ export default function WorkbenchView() {
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [runDetail, setRunDetail] = useState<RunDetail | null>(null);
 
-  // Workbench Controls
+  // Workbench Controls (5m base timeframe; live Massive default when key configured)
   const [symbol, setSymbol] = useState<string>("XAUUSD");
-  const [timeframe, setTimeframe] = useState<Timeframe>("15m");
+  const [timeframe, setTimeframe] = useState<Timeframe>("5m");
   const [strategyName, setStrategyName] = useState<string>("ema_crossover");
-  const [lookbackDays, setLookbackDays] = useState<number>(60);
-  const [dryRun, setDryRun] = useState<boolean>(true);
+  const [lookbackDays, setLookbackDays] = useState<number>(90);
+  const [dryRun, setDryRun] = useState<boolean>(false);
 
   // CFD Broker Cost Controls
   const [spreadBps, setSpreadBps] = useState<number>(1.8);
@@ -135,6 +136,7 @@ export default function WorkbenchView() {
       setHealth(hlth);
       setRuns(runList.runs);
       setAiModels(modelsRes.models);
+      setDryRun(!hlth.massive_key_configured);
       const firstRun = runList.runs[0];
       if (firstRun) {
         await loadRunDetail(firstRun.run_id);
@@ -156,6 +158,9 @@ export default function WorkbenchView() {
 
   const handleSymbolChange = (nextSym: string) => {
     setSymbol(nextSym);
+    if (health?.massive_key_configured) {
+      setDryRun(!LIVE_MASSIVE_SYMBOLS.has(nextSym));
+    }
     const symCfg = config?.broker.symbols[nextSym];
     if (symCfg) {
       setSpreadBps(symCfg.spread_bps);
@@ -394,10 +399,10 @@ export default function WorkbenchView() {
                 )}
               </div>
 
-              {/* Timeframe Segmented Pill Bar (Reference 2: Today | Week | Month | Range style) */}
+              {/* Timeframe Segmented Pill Bar (5m base -> 15m -> 1h) */}
               <div>
                 <div className="mb-2 font-mono text-[10px] text-zinc-400 uppercase">Timeframe</div>
-                <div className="grid grid-cols-4 gap-1 rounded-full border border-white/10 bg-black/40 p-1">
+                <div className="grid grid-cols-3 gap-1 rounded-full border border-white/10 bg-black/40 p-1">
                   {TIMEFRAMES.map((tf) => (
                     <button
                       key={tf}
@@ -427,9 +432,9 @@ export default function WorkbenchView() {
                     className="w-full rounded-2xl border border-white/10 bg-black/45 px-3 py-2 font-mono text-xs text-zinc-100 outline-none focus:border-violet-300/50"
                   >
                     <option value={30} className="bg-[#0E0E14]">30 Days</option>
-                    <option value={60} className="bg-[#0E0E14]">60 Days</option>
+                    <option value={90} className="bg-[#0E0E14]">90 Days</option>
                     <option value={180} className="bg-[#0E0E14]">180 Days</option>
-                    <option value={730} className="bg-[#0E0E14]">2Y (730d)</option>
+                    <option value={725} className="bg-[#0E0E14]">2Y (725d)</option>
                   </select>
                 </div>
 

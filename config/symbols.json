@@ -1,7 +1,7 @@
 {
   "lookback_days": 730,
-  "base_timeframe": "1m",
-  "derived_timeframes": ["5m", "15m", "1h"],
+  "base_timeframe": "5m",
+  "derived_timeframes": ["15m", "1h"],
   "symbols": {
     "XAUUSD": {
       "display_name": "Gold / USD (Spot CFD)",

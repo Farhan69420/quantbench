@@ -16,16 +16,24 @@ python -m venv .venv
 .\.venv\Scripts\pip.exe install -e ".[dev]"
 ```
 
-## Phase 1 Commands
+## Phase 1 & 2 Commands
 ```bash
 # Run coverage probe (uses synthetic dry-run unless MASSIVE_API_KEY is set)
 .\.venv\Scripts\python.exe -m backend.data.probe_coverage
 
-# Run data layer tests (fully offline)
-.\.venv\Scripts\pytest.exe backend/tests/test_data_layer.py -v
+# Run all offline tests (data layer, SimBroker, strategies, walk-forward)
+.\.venv\Scripts\pytest.exe backend/tests/ -v
 ```
+
+## Engine & Accounting Guarantees
+- **No lookahead:** Signals generated at bar `N` close fill no earlier than bar `N+1` open.
+- **Single-counted CFD costs:** Mid-price bars fill buys at `mid + half_spread + slippage` and sells at `mid - half_spread - slippage`; optional flat (`$0-$3/lot`) and notional bps (`0-0.5 bps`) commissions are explicit cashflows.
+- **FX conversion:** USD account currency converts JPY and CHF P&L at exit-time FX rates.
+- **Conservative intrabar fills:** Gaps through stops fill at bar open; if both stop and target lie inside one bar, stop fills first.
+- **Walk-forward validation:** 12-month train / 3-month test / 3-month step (4 folds on 2 years) with trade purging and configurable embargo (default 1 day).
 
 ## Known Limitations
 - Without `MASSIVE_API_KEY`, ingestion and coverage probing run in deterministic synthetic dry-run mode and explicitly label datasets as `synthetic`.
 - `NQ` continuous series uses a documented quarterly IMM roll rule (5 business days before 3rd Friday); live futures data requires Massive Futures entitlement.
 - `S&P` (`I:SPX`) carries `0.0` volume by exchange convention; ES futures are not silently substituted.
+- When `GBPJPY` runs without an auxiliary live USDJPY bar stream, exit-time JPY conversion falls back to `conversion_rates_default.USDJPY` in `config/broker.json`.

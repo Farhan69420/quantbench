@@ -256,12 +256,11 @@ class WorkbenchService:
         dry_run: bool,
         seed: int,
     ) -> tuple[pl.DataFrame, str]:
-        base_tf = "1m" if timeframe == "1m" else "5m"
-        derive = ("5m", "15m", "1h", "4h", "1d") if base_tf == "1m" else ("15m", "1h", "4h", "1d")
+        tf_order = ("1m", "5m", "15m", "1h", "4h", "1d")
         cached_source = self.cache.get_data_source(symbol)
 
         df = self.cache.load_bars(symbol, timeframe, start_dt, end_dt)
-        # If higher TF (e.g. 4h/1d) isn't materialized yet but 5m is cached, derive locally in ms!
+        # If higher TF (e.g. 15m/1h/4h/1d) isn't materialized yet but 5m is cached, derive locally in ms!
         if df.height == 0 and timeframe in ("15m", "1h", "4h", "1d"):
             base_df = self.cache.load_bars(symbol, "5m")
             if base_df.height > 0:
@@ -271,6 +270,12 @@ class WorkbenchService:
 
         if not dry_run and cached_source.startswith("massive_") and df.height > 0:
             return df, cached_source
+
+        # Fetch directly at the requested timeframe when possible (15m/1h/4h/1d need 1-2 Massive calls
+        # for 2 years instead of 6+ rate-limited 5m pages, preventing cloud proxy timeouts).
+        base_tf = timeframe if timeframe in tf_order else "5m"
+        idx = tf_order.index(base_tf)
+        derive = tuple(tf for tf in tf_order[idx + 1 :] if tf != "1m")
 
         missing = self.cache.compute_missing_ranges(symbol, start_dt, end_dt, timeframe=base_tf)
         if df.height == 0 or missing or (not dry_run and cached_source == "synthetic"):

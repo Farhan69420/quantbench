@@ -183,15 +183,26 @@ def _is_market_open(symbol: str, ts_utc: datetime, broker_cfg: BrokerFileConfig)
     return True
 
 
-def generate_synthetic_1m_bars(
+TIMEFRAME_STEP_MINUTES: dict[str, int] = {
+    "1m": 1,
+    "5m": 5,
+    "15m": 15,
+    "1h": 60,
+    "4h": 240,
+    "1d": 1440,
+}
+
+
+def generate_synthetic_bars(
     symbol: str,
     start_utc: datetime,
     end_utc: datetime,
+    timeframe: str = "1m",
     seed: int = 42,
     symbols_cfg: SymbolsFileConfig | None = None,
     broker_cfg: BrokerFileConfig | None = None,
 ) -> FetchResult:
-    """Generate deterministic synthetic 1m OHLCV bars in canonical schema for offline testing."""
+    """Generate deterministic synthetic OHLCV bars directly at the requested timeframe."""
     s_cfg = symbols_cfg or load_symbols_config()
     b_cfg = broker_cfg or load_broker_config()
     if symbol not in s_cfg.symbols or symbol not in b_cfg.symbols:
@@ -200,6 +211,7 @@ def generate_synthetic_1m_bars(
     if start_utc.tzinfo is None or end_utc.tzinfo is None:
         raise ValueError("start_utc and end_utc must be timezone-aware UTC datetimes")
 
+    step_minutes = TIMEFRAME_STEP_MINUTES.get(timeframe, 5)
     start_utc = start_utc.astimezone(timezone.utc).replace(second=0, microsecond=0)
     end_utc = end_utc.astimezone(timezone.utc).replace(second=0, microsecond=0)
     if end_utc <= start_utc:
@@ -219,9 +231,9 @@ def generate_synthetic_1m_bars(
     seed_bytes = hashlib.sha256(f"{symbol}:{seed}".encode("utf-8")).digest()
     base_seed = int.from_bytes(seed_bytes[:8], "big")
 
-    # Compute deterministic price walk anchored to 2020-01-01 so chunks align cleanly.
-    minutes_per_year = 525_600.0
-    sigma_1m = sym_broker.synthetic_annual_vol / math.sqrt(minutes_per_year)
+    # Scale per-bar volatility cleanly by sqrt(step_minutes)
+    bars_per_year = 525_600.0 / float(step_minutes)
+    sigma_bar = sym_broker.synthetic_annual_vol / math.sqrt(bars_per_year)
     tick = sym_broker.tick_size
 
     def _round_tick(val: float) -> float:
@@ -235,12 +247,10 @@ def generate_synthetic_1m_bars(
     volumes: list[float] = []
     spreads: list[float] = []
 
-    # Advance bar-by-bar using deterministic minute index RNG for stable values across incremental ranges.
     epoch = datetime(2020, 1, 1, tzinfo=timezone.utc)
     start_idx = int((start_utc - epoch).total_seconds() // 60)
-    end_idx = int((end_utc - epoch).total_seconds() // 60)
+    step_delta = timedelta(minutes=step_minutes)
 
-    # Deterministic smooth macro wave + regime trend + local random walk
     rng = random.Random(base_seed + (start_idx // 1440))
     price = sym_broker.synthetic_base_price * (
         1.0
@@ -251,23 +261,23 @@ def generate_synthetic_1m_bars(
 
     current = start_utc
     bar_idx = start_idx
+    last_day = -1
     while current < end_utc:
-        if _is_market_open(symbol, current, b_cfg):
-            # Re-seed per UTC day for reproducibility across incremental fetches
-            if current.hour == 0 and current.minute == 0:
-                rng = random.Random(base_seed + (bar_idx // 1440))
+        if step_minutes >= 1440 or _is_market_open(symbol, current, b_cfg):
+            cur_day = bar_idx // 1440
+            if cur_day != last_day:
+                rng = random.Random(base_seed + cur_day)
+                last_day = cur_day
 
-            # Mild intraday volatility expansion near session open for ORB & trend clarity
-            regime_drift = 0.000015 * math.sin(bar_idx / 240.0)
-            shock = rng.gauss(regime_drift, sigma_1m)
-            # Occasional momentum impulse burst (~1% of bars)
-            if rng.random() < 0.01:
-                shock *= 2.4
+            regime_drift = 0.000015 * step_minutes * math.sin(bar_idx / 240.0)
+            shock = rng.gauss(regime_drift, sigma_bar)
+            if rng.random() < 0.015:
+                shock *= 2.2
 
             o = price
             c = max(tick * 10, _round_tick(o * math.exp(shock)))
-            wick_up = abs(rng.gauss(0.0, sigma_1m * 0.65)) * max(o, c)
-            wick_dn = abs(rng.gauss(0.0, sigma_1m * 0.65)) * min(o, c)
+            wick_up = abs(rng.gauss(0.0, sigma_bar * 0.65)) * max(o, c)
+            wick_dn = abs(rng.gauss(0.0, sigma_bar * 0.65)) * min(o, c)
             h = _round_tick(max(o, c) + wick_up)
             l = max(tick * 5, _round_tick(min(o, c) - wick_dn))
             if l > min(o, c):
@@ -278,9 +288,9 @@ def generate_synthetic_1m_bars(
             if sym_source.volume_semantics == "index_no_volume":
                 vol = 0.0
             elif sym_source.volume_semantics == "quote_count":
-                vol = float(int(max(1, rng.lognormvariate(3.8, 0.55))))
+                vol = float(int(max(1, rng.lognormvariate(3.8, 0.55) * math.sqrt(step_minutes))))
             else:
-                vol = round(max(0.1, rng.lognormvariate(5.0, 0.7)), 2)
+                vol = round(max(0.1, rng.lognormvariate(5.0, 0.7) * math.sqrt(step_minutes)), 2)
 
             timestamps.append(current)
             opens.append(o)
@@ -291,8 +301,8 @@ def generate_synthetic_1m_bars(
             spreads.append(float(sym_broker.spread_bps))
             price = c
 
-        current += timedelta(minutes=1)
-        bar_idx += 1
+        current += step_delta
+        bar_idx += step_minutes
 
     if not timestamps:
         df = empty_bars_df()
@@ -325,6 +335,26 @@ def generate_synthetic_1m_bars(
         warnings=[
             "Synthetic deterministic bars generated (--dry-run or MASSIVE_API_KEY not configured)."
         ],
+    )
+
+
+def generate_synthetic_1m_bars(
+    symbol: str,
+    start_utc: datetime,
+    end_utc: datetime,
+    seed: int = 42,
+    symbols_cfg: SymbolsFileConfig | None = None,
+    broker_cfg: BrokerFileConfig | None = None,
+) -> FetchResult:
+    """Generate deterministic synthetic 1m OHLCV bars in canonical schema for offline testing."""
+    return generate_synthetic_bars(
+        symbol=symbol,
+        start_utc=start_utc,
+        end_utc=end_utc,
+        timeframe="1m",
+        seed=seed,
+        symbols_cfg=symbols_cfg,
+        broker_cfg=broker_cfg,
     )
 
 
@@ -465,42 +495,14 @@ class MassiveClient:
             raise ValueError(f"Unsupported timeframe: {timeframe}")
 
         if dry_run or not self.settings.has_massive_key:
-            base = generate_synthetic_1m_bars(
+            return generate_synthetic_bars(
                 symbol=symbol,
                 start_utc=start_utc,
                 end_utc=end_utc,
+                timeframe=timeframe,
                 seed=seed,
                 symbols_cfg=self.symbols_cfg,
                 broker_cfg=self.broker_cfg,
-            )
-            if timeframe == "1m" or base.df.height == 0:
-                return base
-            resampled = (
-                base.df.group_by_dynamic(
-                    index_column="timestamp_utc",
-                    every=timeframe,
-                    closed="left",
-                    label="left",
-                )
-                .agg(
-                    [
-                        pl.col("open").first().alias("open"),
-                        pl.col("high").max().alias("high"),
-                        pl.col("low").min().alias("low"),
-                        pl.col("close").last().alias("close"),
-                        pl.col("volume").sum().alias("volume"),
-                        pl.col("spread_bps").mean().alias("spread_bps"),
-                    ]
-                )
-                .sort("timestamp_utc")
-            )
-            return FetchResult(
-                symbol=symbol,
-                df=resampled,
-                data_source=base.data_source,
-                source_ticker=base.source_ticker,
-                roll_events=base.roll_events,
-                warnings=base.warnings,
             )
 
         sym_src = self.symbols_cfg.symbols[symbol]

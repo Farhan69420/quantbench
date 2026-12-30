@@ -35,6 +35,7 @@ import {
   clearStoredGroqApiKey,
   getStoredGroqApiKey,
   registerStrategyApi,
+  runBacktestApi,
   setStoredGroqApiKey,
   type BacktestPayload,
 } from "@/lib/api";
@@ -404,12 +405,15 @@ export default function GroqStrategyStudio({
         .slice(-14)
         .map((m) => ({ role: m.role, content: m.text }));
 
+      // Step 1: Ask the agent to converse OR generate + AST/smoke-verify Python code.
+      // Splitting codegen and backtesting into two fast requests prevents cloud proxy timeouts
+      // and guarantees your verified strategy is preserved even if market data takes time to load.
       const res = await agentTurnApi({
         messages: apiMessages,
         context: buildContextPayload(),
         model: selectedModel,
         auto_fallback: autoFallback,
-        auto_backtest: autoBacktest,
+        auto_backtest: false,
         symbol: context.symbol,
         timeframe: context.timeframe,
         lookback_days: context.lookbackDays,
@@ -425,10 +429,11 @@ export default function GroqStrategyStudio({
         setFallbackNotice(`Rate limit hit — switched to ${res.model_used}`);
       }
 
+      const assistantMsgId = `a-${Date.now()}`;
       setMessages((prev) => [
         ...prev,
         {
-          id: `a-${Date.now()}`,
+          id: assistantMsgId,
           role: "assistant",
           action: res.action,
           timestamp: nowHHMM(),
@@ -448,12 +453,90 @@ export default function GroqStrategyStudio({
         },
       ]);
 
-      if (res.backtest_run_id && res.registered_name) {
+      // Step 2: If Auto-Backtest is ON and the generated strategy passed AST + smoke checks,
+      // register and run the backtest in a dedicated request so the UI updates step by step!
+      if (
+        autoBacktest &&
+        res.action === "build_and_test" &&
+        res.draft?.ready_to_register &&
+        res.draft.strategy_spec &&
+        res.draft.python_code
+      ) {
+        const validTfs = new Set(["5m", "15m", "1h", "4h", "1d"]);
+        const targetSym = res.backtest_symbol || context.symbol;
+        const targetTf = (
+          res.backtest_timeframe && validTfs.has(res.backtest_timeframe)
+            ? res.backtest_timeframe
+            : context.timeframe
+        ) as Timeframe;
+        const targetLookback =
+          res.strategy_brief?.lookback_days &&
+          res.strategy_brief.lookback_days >= 2 &&
+          res.strategy_brief.lookback_days <= 1825
+            ? res.strategy_brief.lookback_days
+            : context.lookbackDays;
+
+        setBusyStage(
+          `Strategy verified! Running ${targetSym} ${targetTf.toUpperCase()} backtest (${targetLookback}d)…`
+        );
+        try {
+          const reg = await registerStrategyApi(res.draft.strategy_spec, res.draft.python_code);
+          const bt = await runBacktestApi({
+            symbol: targetSym,
+            timeframe: targetTf,
+            strategy_name: reg.name,
+            lookback_days: targetLookback,
+            dry_run: context.dryRun,
+            broker_override: context.brokerOverride,
+          });
+          const m = bt.metrics;
+          setMessages((prev) =>
+            prev.map((msg) =>
+              msg.id === assistantMsgId
+                ? {
+                    ...msg,
+                    registeredName: reg.name,
+                    backtestRunId: bt.run_id,
+                    backtestSymbol: targetSym,
+                    backtestTimeframe: targetTf,
+                    backtestMetrics: m,
+                    text: `${msg.text}\n\nBacktested \`${reg.name}\` on **${targetSym} (${targetTf}, ${targetLookback}d)**: Return **${
+                      m.total_return_pct >= 0 ? "+" : ""
+                    }${m.total_return_pct.toFixed(2)}%** | Sharpe **${m.sharpe_ratio.toFixed(
+                      2
+                    )}** | PF **${m.profit_factor.toFixed(2)}** | Max DD **${m.max_drawdown_pct.toFixed(
+                      2
+                    )}%** | **${m.trade_count}** trades. Loaded onto your chart & Prop Firm Lab below!`,
+                  }
+                : msg
+            )
+          );
+          await onAgentBacktestComplete({
+            runId: bt.run_id,
+            strategyName: reg.name,
+            symbol: targetSym,
+            timeframe: targetTf,
+          });
+        } catch (btErr) {
+          const btErrMsg =
+            btErr instanceof Error ? btErr.message : "Backtest request timed out.";
+          setMessages((prev) =>
+            prev.map((msg) =>
+              msg.id === assistantMsgId
+                ? {
+                    ...msg,
+                    text: `${msg.text}\n\nStrategy passed AST & smoke verification! Auto-backtest hit an issue (${btErrMsg}) — click **Register & Run** below to retry without regenerating the code.`,
+                  }
+                : msg
+            )
+          );
+        }
+      } else if (res.backtest_run_id && res.registered_name) {
         await onAgentBacktestComplete({
           runId: res.backtest_run_id,
           strategyName: res.registered_name,
           symbol: res.backtest_symbol || context.symbol,
-          timeframe: ((res.backtest_timeframe as Timeframe) || context.timeframe),
+          timeframe: (res.backtest_timeframe as Timeframe) || context.timeframe,
         });
       }
     } catch (err) {

@@ -8,6 +8,7 @@ import type {
   PropFirmEvaluationResult,
   RunDetail,
   RunListItem,
+  RunMetrics,
   StrategyChatResponse,
   StrategySpec,
   Timeframe,
@@ -73,15 +74,40 @@ export class ApiRateLimitError extends Error {
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const userGroqKey = getStoredGroqApiKey();
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(userGroqKey ? { "X-Groq-Api-Key": userGroqKey } : {}),
-      ...(init?.headers ?? {}),
-    },
-    cache: "no-store",
-  });
+  const isGet = !init?.method || init.method.toUpperCase() === "GET";
+  const maxAttempts = isGet ? 2 : 1;
+
+  let res: Response | null = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      res = await fetch(`${API_BASE}${path}`, {
+        ...init,
+        headers: {
+          "Content-Type": "application/json",
+          ...(userGroqKey ? { "X-Groq-Api-Key": userGroqKey } : {}),
+          ...(init?.headers ?? {}),
+        },
+        cache: "no-store",
+      });
+      if (isGet && res.status >= 502 && res.status <= 504 && attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 1500));
+        continue;
+      }
+      break;
+    } catch {
+      if (attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 1500));
+        continue;
+      }
+      throw new Error(
+        `Could not reach the QuantBench API (${API_BASE}). If the Render free-tier backend was waking up or restarting, wait 15–30 seconds and click retry.`
+      );
+    }
+  }
+
+  if (!res) {
+    throw new Error(`No response received from QuantBench API (${API_BASE}).`);
+  }
 
   if (!res.ok) {
     let detail = `Request failed (${res.status})`;
@@ -186,8 +212,8 @@ export interface BacktestPayload {
 
 export function runBacktestApi(
   payload: BacktestPayload
-): Promise<{ run_id: string }> {
-  return apiFetch<{ run_id: string }>("/api/backtest", {
+): Promise<{ run_id: string; metrics: RunMetrics }> {
+  return apiFetch<{ run_id: string; metrics: RunMetrics }>("/api/backtest", {
     method: "POST",
     body: JSON.stringify(payload),
   });

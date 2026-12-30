@@ -455,12 +455,93 @@ def validate_strategy_ast(python_code: str, expected_name: str | None = None) ->
     )
 
 
+def run_inprocess_smoke_test(
+    python_code: str,
+    strategy_name: str,
+) -> SmokeTestReport:
+    """Low-memory (~1 MB) in-process smoke check for constrained cloud containers (after AST pass)."""
+    import importlib.util
+    import inspect
+    from datetime import datetime, timedelta, timezone
+    from backend.data.massive_client import generate_synthetic_bars
+    from backend.engine.runner import run_replay
+    from backend.strategies.base import BaseStrategy
+
+    with tempfile.TemporaryDirectory(prefix="qw_smoke_inproc_") as tmp_dir:
+        mod_file = Path(tmp_dir) / f"{strategy_name}.py"
+        mod_file.write_text(python_code, encoding="utf-8")
+        try:
+            spec = importlib.util.spec_from_file_location(
+                f"generated_smoke_{strategy_name}", mod_file
+            )
+            if spec is None or spec.loader is None:
+                return SmokeTestReport(
+                    passed=False, exit_code=1, stderr="Failed to build module spec."
+                )
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+
+            classes = [
+                obj
+                for _, obj in inspect.getmembers(mod, inspect.isclass)
+                if issubclass(obj, BaseStrategy) and obj is not BaseStrategy
+            ]
+            if len(classes) != 1:
+                return SmokeTestReport(
+                    passed=False,
+                    exit_code=1,
+                    stderr=f"Expected 1 BaseStrategy subclass, found {len(classes)}.",
+                )
+            strat = classes[0]()
+            if strat.name != strategy_name:
+                return SmokeTestReport(
+                    passed=False,
+                    exit_code=1,
+                    stderr=f"Strategy name '{strat.name}' != '{strategy_name}'.",
+                )
+
+            start = datetime(2025, 1, 6, 12, 0, tzinfo=timezone.utc)
+            end = start + timedelta(days=3)
+            df_15m = generate_synthetic_bars("XAUUSD", start, end, timeframe="15m", seed=7).df
+            res = run_replay(
+                symbol="XAUUSD",
+                timeframe="15m",
+                bars_df=df_15m,
+                strategy=strat,
+                data_source="synthetic",
+                persist=False,
+            )
+            if res.equity_df.height != df_15m.height or res.metrics.final_equity_usd <= 0:
+                return SmokeTestReport(
+                    passed=False,
+                    exit_code=1,
+                    stderr="Smoke replay produced invalid equity output.",
+                )
+            return SmokeTestReport(
+                passed=True,
+                exit_code=0,
+                stdout=f"In-process smoke check passed ({df_15m.height} bars, equity=${res.metrics.final_equity_usd:.2f}).",
+                stderr="",
+                timed_out=False,
+            )
+        except Exception as exc:
+            return SmokeTestReport(
+                passed=False,
+                exit_code=1,
+                stdout="",
+                stderr=f"{type(exc).__name__}: {exc}",
+                timed_out=False,
+            )
+
+
 def run_isolated_smoke_test(
     python_code: str,
     strategy_name: str,
     timeout_seconds: int = 45,
 ) -> SmokeTestReport:
-    """Run a pytest smoke check in a separate process with timeout and scrubbed env (no secrets)."""
+    """Run a pytest smoke check in a separate process (or in-process when LIGHTWEIGHT_SMOKE_TEST=true)."""
+    if os.getenv("LIGHTWEIGHT_SMOKE_TEST", "").strip().lower() in ("1", "true", "yes"):
+        return run_inprocess_smoke_test(python_code, strategy_name)
     with tempfile.TemporaryDirectory(prefix="qw_smoke_") as tmp_dir:
         tmp_path = Path(tmp_dir)
         mod_file = tmp_path / f"{strategy_name}.py"

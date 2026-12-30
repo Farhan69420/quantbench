@@ -8,6 +8,8 @@ services:
     envVars:
       - key: GROQ_BYOK_MODE
         value: "true"
+      - key: LIGHTWEIGHT_SMOKE_TEST
+        value: "true"
       - key: GROQ_BASE_URL
         value: "https://api.groq.com/openai/v1"
       - key: GROQ_DEFAULT_MODEL

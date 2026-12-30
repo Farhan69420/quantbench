@@ -253,6 +253,30 @@ class GroqApiError(RuntimeError):
     """Raised on non-429 Groq API errors or missing API key."""
 
 
+class MissingGroqApiKeyError(GroqApiError):
+    """Raised when BYOK mode requires a user-supplied Groq API key or no key is configured."""
+
+    def __init__(
+        self,
+        message: str = (
+            "Please paste your own Groq API key to chat with the Strategy Agent. "
+            "Get a free key at https://console.groq.com/keys."
+        ),
+        byok_required: bool = True,
+    ) -> None:
+        super().__init__(message)
+        self.message = message
+        self.byok_required = byok_required
+
+    def to_payload(self) -> dict[str, Any]:
+        return {
+            "detail": self.message,
+            "code": "MISSING_GROQ_API_KEY",
+            "key_url": "https://console.groq.com/keys",
+            "byok_required": self.byok_required,
+        }
+
+
 class AllModelsExhaustedError(RuntimeError):
     """Raised when every free-tier Groq model in the pool has hit its rate/daily cap."""
 
@@ -434,7 +458,7 @@ def validate_strategy_ast(python_code: str, expected_name: str | None = None) ->
 def run_isolated_smoke_test(
     python_code: str,
     strategy_name: str,
-    timeout_seconds: int = 15,
+    timeout_seconds: int = 45,
 ) -> SmokeTestReport:
     """Run a pytest smoke check in a separate process with timeout and scrubbed env (no secrets)."""
     with tempfile.TemporaryDirectory(prefix="qw_smoke_") as tmp_dir:
@@ -775,11 +799,14 @@ class GroqStrategyBuilder:
     def settings(self) -> RuntimeSettings:
         return self._explicit_settings or get_settings()
 
-    def list_models_status(self) -> dict[str, Any]:
+    def list_models_status(self, user_has_key: bool = False) -> dict[str, Any]:
         s = self.settings
+        effective_configured = bool(user_has_key) or (not s.groq_byok_mode and s.has_groq_key)
         return {
             "provider": "groq",
-            "groq_configured": s.has_groq_key,
+            "groq_configured": effective_configured,
+            "byok_mode": s.groq_byok_mode,
+            "groq_key_url": "https://console.groq.com/keys",
             "default_model": s.groq_default_model,
             "models": [st.model_dump() for st in self.tracker.list_statuses()],
         }
@@ -818,18 +845,25 @@ class GroqStrategyBuilder:
             return True
         return False
 
+    def _resolve_api_key(self, api_key_override: str | None = None) -> str:
+        s = self.settings
+        cleaned_override = (api_key_override or "").strip()
+        if cleaned_override:
+            return cleaned_override
+        if not s.groq_byok_mode and s.has_groq_key:
+            return s.groq_api_key.strip()
+        raise MissingGroqApiKeyError(byok_required=True)
+
     def _post_chat_completion(
         self,
         model_id: str,
         messages: list[dict[str, str]],
         temperature: float,
         json_mode: bool,
+        api_key_override: str | None = None,
     ) -> httpx.Response:
         s = self.settings
-        if not s.has_groq_key:
-            raise GroqApiError(
-                "GROQ_API_KEY is not configured. Add GROQ_API_KEY to .env to enable AI strategy drafting."
-            )
+        api_key = self._resolve_api_key(api_key_override)
         url = f"{s.groq_base_url}/chat/completions"
         # Strictly avoid unsupported Groq params (logprobs, logit_bias, top_logprobs, messages[].name)
         clean_messages = [{"role": m["role"], "content": m["content"]} for m in messages]
@@ -843,7 +877,7 @@ class GroqStrategyBuilder:
             payload["response_format"] = {"type": "json_object"}
 
         headers = {
-            "Authorization": f"Bearer {s.groq_api_key}",
+            "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
         }
         if self._http_client is not None:
@@ -859,11 +893,14 @@ class GroqStrategyBuilder:
         auto_fallback: bool = True,
         temperature: float = 0.2,
         json_mode: bool = False,
+        api_key_override: str | None = None,
     ) -> tuple[str, str, bool, str | None]:
         """Call Groq /chat/completions with header tracking, short-429 retry, and daily-429 failover.
 
         Returns: (content_text, model_used, fallback_triggered, fallback_reason)
         """
+        # Fail fast with MissingGroqApiKeyError before looping over models
+        self._resolve_api_key(api_key_override)
         candidates = self._candidate_models(requested_model, auto_fallback=auto_fallback)
         fallback_reason: str | None = None
         attempted_any = False
@@ -884,6 +921,7 @@ class GroqStrategyBuilder:
                         messages=messages,
                         temperature=temperature,
                         json_mode=json_mode,
+                        api_key_override=api_key_override,
                     )
                 except httpx.HTTPError as exc:
                     raise GroqApiError(f"Groq network error on {model_id}: {exc}") from exc
@@ -1017,6 +1055,7 @@ class GroqStrategyBuilder:
         model: str | None = None,
         auto_fallback: bool = True,
         allow_auto_repair: bool = False,
+        api_key_override: str | None = None,
     ) -> DraftStrategyResponse:
         """Draft a strategy via Groq, validate schema + AST + isolated smoke test (no auto-register)."""
         requested = (model or self.settings.groq_default_model).strip()
@@ -1032,9 +1071,10 @@ class GroqStrategyBuilder:
                     auto_fallback=auto_fallback,
                     temperature=0.2,
                     json_mode=True,
+                    api_key_override=api_key_override,
                 )
             )
-        except AllModelsExhaustedError:
+        except (AllModelsExhaustedError, MissingGroqApiKeyError):
             raise
         except GroqApiError as exc:
             return DraftStrategyResponse(
@@ -1107,6 +1147,7 @@ class GroqStrategyBuilder:
                     auto_fallback=auto_fallback,
                     temperature=0.15,
                     json_mode=True,
+                    api_key_override=api_key_override,
                 )
             )
             repaired_parsed = _extract_json_payload(repaired_raw)
@@ -1135,6 +1176,7 @@ class GroqStrategyBuilder:
         context: dict[str, Any] | None = None,
         model: str | None = None,
         auto_fallback: bool = True,
+        api_key_override: str | None = None,
     ) -> tuple[AgentTurnResponse, str | None]:
         """Run one agentic turn: converse/discover rules, or autonomously draft & verify code.
 
@@ -1163,9 +1205,10 @@ class GroqStrategyBuilder:
                     auto_fallback=auto_fallback,
                     temperature=0.3,
                     json_mode=True,
+                    api_key_override=api_key_override,
                 )
             )
-        except AllModelsExhaustedError:
+        except (AllModelsExhaustedError, MissingGroqApiKeyError):
             raise
         except GroqApiError as exc:
             return (
@@ -1264,6 +1307,7 @@ class GroqStrategyBuilder:
             model=model_used,
             auto_fallback=auto_fallback,
             allow_auto_repair=True,
+            api_key_override=api_key_override,
         )
 
         final_reply = reply
@@ -1338,6 +1382,7 @@ class GroqStrategyBuilder:
         context: dict[str, Any] | None = None,
         model: str | None = None,
         auto_fallback: bool = True,
+        api_key_override: str | None = None,
     ) -> StrategyChatResponse:
         """Conversational quant strategy assistant backed by Groq with 429 fallback."""
         requested = (model or self.settings.groq_default_model).strip()
@@ -1361,6 +1406,7 @@ class GroqStrategyBuilder:
                     auto_fallback=auto_fallback,
                     temperature=0.35,
                     json_mode=False,
+                    api_key_override=api_key_override,
                 )
             )
             return StrategyChatResponse(
@@ -1372,7 +1418,7 @@ class GroqStrategyBuilder:
                 fallback_reason=fallback_reason,
                 rate_limits=self.tracker.snapshot_for_model(model_used),
             )
-        except AllModelsExhaustedError:
+        except (AllModelsExhaustedError, MissingGroqApiKeyError):
             raise
         except GroqApiError as exc:
             return StrategyChatResponse(

@@ -5,9 +5,12 @@ export interface HealthResponse {
   engine: string;
   ai_provider: string;
   groq_configured: boolean;
+  byok_mode?: boolean;
+  groq_key_url?: string;
   groq_base_url: string;
   groq_default_model: string;
   massive_key_configured: boolean;
+  neon_connected?: boolean;
   timestamp_utc: string;
 }
 

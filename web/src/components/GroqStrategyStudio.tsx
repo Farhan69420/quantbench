@@ -13,6 +13,10 @@ import {
   Clock,
   Code2,
   Cpu,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  KeyRound,
   Layers,
   Loader2,
   Play,
@@ -24,9 +28,14 @@ import {
   Zap,
 } from "lucide-react";
 import {
+  ApiMissingKeyError,
   ApiRateLimitError,
+  GROQ_CONSOLE_KEYS_URL,
   agentTurnApi,
+  clearStoredGroqApiKey,
+  getStoredGroqApiKey,
   registerStrategyApi,
+  setStoredGroqApiKey,
   type BacktestPayload,
 } from "@/lib/api";
 import type {
@@ -52,6 +61,7 @@ interface StudioMessage {
   quickReplies?: string[];
   draft?: DraftStrategyResponse | null;
   error?: string | null;
+  needsApiKey?: boolean;
   registeredName?: string | null;
   backtestRunId?: string | null;
   backtestSymbol?: string | null;
@@ -76,9 +86,11 @@ export interface StudioWorkbenchContext {
 
 interface GroqStrategyStudioProps {
   groqConfigured: boolean;
+  byokMode?: boolean;
   defaultModel: string;
   models: GroqModelStatus[];
   onModelsUpdated: (models: GroqModelStatus[]) => void;
+  onUserKeyChange?: (hasKey: boolean) => void;
   context: StudioWorkbenchContext;
   onRegistered: (strategyName: string, runImmediately?: boolean) => Promise<void> | void;
   onAgentBacktestComplete: (payload: {
@@ -151,9 +163,11 @@ function nowHHMM(): string {
 
 export default function GroqStrategyStudio({
   groqConfigured,
+  byokMode = false,
   defaultModel,
   models,
   onModelsUpdated,
+  onUserKeyChange,
   context,
   onRegistered,
   onAgentBacktestComplete,
@@ -162,8 +176,77 @@ export default function GroqStrategyStudio({
 }: GroqStrategyStudioProps) {
   const reducedMotion = Boolean(useReducedMotion());
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const keyInputRef = useRef<HTMLInputElement | null>(null);
 
   const modelPool = models.length > 0 ? models : DEFAULT_FALLBACK_MODELS;
+
+  // Bring Your Own Groq API Key (stored strictly in user's browser localStorage)
+  const [userApiKey, setUserApiKey] = useState<string>("");
+  const [keyDraft, setKeyDraft] = useState<string>("");
+  const [showKeyPanel, setShowKeyPanel] = useState<boolean>(false);
+  const [revealKey, setRevealKey] = useState<boolean>(false);
+  const [keyPulse, setKeyPulse] = useState<boolean>(false);
+  const [queuedPrompt, setQueuedPrompt] = useState<string | null>(null);
+
+  useEffect(() => {
+    const saved = getStoredGroqApiKey();
+    if (saved) {
+      setUserApiKey(saved);
+      setKeyDraft(saved);
+      onUserKeyChange?.(true);
+    }
+  }, [onUserKeyChange]);
+
+  const effectiveGroqReady = Boolean(userApiKey) || (!byokMode && groqConfigured);
+
+  useEffect(() => {
+    if (!effectiveGroqReady) {
+      setShowKeyPanel(true);
+    }
+  }, [effectiveGroqReady]);
+
+  const promptForApiKey = (attemptedPrompt?: string) => {
+    setShowKeyPanel(true);
+    setKeyPulse(true);
+    if (attemptedPrompt) {
+      setQueuedPrompt(attemptedPrompt);
+    }
+    window.setTimeout(() => {
+      keyInputRef.current?.focus();
+    }, 60);
+    window.setTimeout(() => setKeyPulse(false), 1800);
+  };
+
+  const handleSaveApiKey = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const cleaned = keyDraft.trim();
+    if (!cleaned) return;
+    setStoredGroqApiKey(cleaned);
+    setUserApiKey(cleaned);
+    onUserKeyChange?.(true);
+    setShowKeyPanel(false);
+    setKeyPulse(false);
+
+    if (queuedPrompt) {
+      const toSend = queuedPrompt;
+      setQueuedPrompt(null);
+      window.setTimeout(() => {
+        void sendMessage(toSend, true);
+      }, 40);
+    }
+  };
+
+  const handleClearApiKey = () => {
+    clearStoredGroqApiKey();
+    setUserApiKey("");
+    setKeyDraft("");
+    onUserKeyChange?.(false);
+    setShowKeyPanel(true);
+  };
+
+  const maskedKeyLabel = userApiKey
+    ? `${userApiKey.slice(0, 6)}•••${userApiKey.slice(-3)}`
+    : null;
 
   const [selectedModel, setSelectedModel] = useState<string>(
     defaultModel || "openai/gpt-oss-120b"
@@ -260,9 +343,34 @@ export default function GroqStrategyStudio({
       : null,
   });
 
-  const sendMessage = async (promptText: string) => {
+  const sendMessage = async (promptText: string, bypassKeyCheck: boolean = false) => {
     const trimmed = promptText.trim();
     if (!trimmed || busy) return;
+
+    // Client-side BYOK fallback: guide user to paste their Groq key before calling the API
+    if (!bypassKeyCheck && !effectiveGroqReady) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `u-${Date.now()}`,
+          role: "user",
+          text: trimmed,
+          timestamp: nowHHMM(),
+        },
+        {
+          id: `byok-${Date.now() + 1}`,
+          role: "assistant",
+          timestamp: nowHHMM(),
+          needsApiKey: true,
+          text:
+            "Before we start designing or backtesting strategies, please paste your free Groq API key in the key box above. " +
+            "Your key stays strictly in your browser (localStorage) and is forwarded securely per request. Once you click Save Key, I'll automatically answer your message!",
+        },
+      ]);
+      setInput("");
+      promptForApiKey(trimmed);
+      return;
+    }
 
     const userMsg: StudioMessage = {
       id: `u-${Date.now()}`,
@@ -341,7 +449,20 @@ export default function GroqStrategyStudio({
         });
       }
     } catch (err) {
-      if (err instanceof ApiRateLimitError) {
+      if (err instanceof ApiMissingKeyError) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `byok-srv-${Date.now()}`,
+            role: "assistant",
+            timestamp: nowHHMM(),
+            needsApiKey: true,
+            text:
+              "This deployment uses Bring Your Own Groq API Key. Please paste your free Groq API key above and click Save Key — your message is queued and will run automatically.",
+          },
+        ]);
+        promptForApiKey(trimmed);
+      } else if (err instanceof ApiRateLimitError) {
         if (err.payload.rate_limits?.models?.length) {
           onModelsUpdated(err.payload.rate_limits.models);
         }
@@ -454,16 +575,89 @@ export default function GroqStrategyStudio({
       {/* Animated Rotating Multi-Color Aurora Border Command Shell */}
       <div className="aurora-command-shell">
         <div className="aurora-command-inner p-4 sm:p-5">
-          {/* Status Notices inside the Command Shell */}
-          {!groqConfigured && (
-            <div className="mb-3 flex items-center gap-2 rounded-2xl border border-amber-300/25 bg-amber-400/10 px-3.5 py-2 text-xs text-amber-100">
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-300" />
-              <span>
-                Paste <code className="font-mono">GROQ_API_KEY</code> into{" "}
-                <code className="font-mono">.env</code> to activate live agentic strategy design.
-              </span>
-            </div>
-          )}
+          {/* Bring Your Own Groq API Key Bar (Always accessible + highlighted fallback when chatting without a key) */}
+          <AnimatePresence initial={false}>
+            {(showKeyPanel || !effectiveGroqReady) && (
+              <motion.div
+                initial={reducedMotion ? false : { opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: "auto" }}
+                exit={reducedMotion ? undefined : { opacity: 0, height: 0 }}
+                className="mb-3.5 overflow-hidden"
+              >
+                <div
+                  className={`rounded-2xl border p-3.5 transition-all ${
+                    keyPulse
+                      ? "border-amber-300/80 bg-amber-400/15 shadow-[0_0_28px_rgba(251,191,36,0.28)]"
+                      : "border-violet-300/25 bg-white/[0.04]"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2 font-medium text-white">
+                      <KeyRound className="h-3.5 w-3.5 text-amber-300" />
+                      <span>Bring Your Own Groq API Key (stored locally in your browser)</span>
+                    </div>
+
+                    <div className="inline-flex items-center gap-1.5 font-mono text-[11px] text-zinc-300">
+                      <span>Get your own API key:</span>
+                      <a
+                        href={GROQ_CONSOLE_KEYS_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-full border border-violet-300/35 bg-violet-500/20 px-2.5 py-0.5 font-semibold text-violet-200 transition hover:bg-violet-500/35 hover:text-white"
+                      >
+                        <span>console.groq.com/keys</span>
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    </div>
+                  </div>
+
+                  <form
+                    onSubmit={handleSaveApiKey}
+                    className="mt-2.5 flex flex-wrap items-center gap-2"
+                  >
+                    <div className="relative min-w-[220px] flex-1">
+                      <input
+                        ref={keyInputRef}
+                        type={revealKey ? "text" : "password"}
+                        value={keyDraft}
+                        onChange={(e) => setKeyDraft(e.target.value)}
+                        placeholder="Paste your Groq API key (gsk_...) to start chatting"
+                        autoComplete="off"
+                        spellCheck={false}
+                        className="w-full rounded-xl border border-white/12 bg-black/55 py-2 pr-9 pl-3 font-mono text-xs text-white placeholder:text-zinc-500 outline-none focus:border-violet-300/60"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setRevealKey((v) => !v)}
+                        aria-label={revealKey ? "Hide API key" : "Show API key"}
+                        className="absolute top-1/2 right-2.5 -translate-y-1/2 text-zinc-400 hover:text-white"
+                      >
+                        {revealKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                      </button>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={!keyDraft.trim()}
+                      className="rounded-xl bg-gradient-to-r from-violet-500 via-indigo-500 to-sky-500 px-4 py-2 font-mono text-xs font-semibold text-white shadow-[0_0_20px_rgba(139,92,246,0.38)] transition hover:brightness-110 disabled:opacity-40"
+                    >
+                      {queuedPrompt ? "Save Key & Send" : "Save Key"}
+                    </button>
+
+                    {userApiKey && (
+                      <button
+                        type="button"
+                        onClick={handleClearApiKey}
+                        className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 py-2 font-mono text-xs text-rose-200 transition hover:bg-rose-500/20"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </form>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           {fallbackNotice && (
             <div className="mb-3 flex items-center gap-2 rounded-2xl border border-violet-300/35 bg-violet-400/15 px-3.5 py-2 font-mono text-xs text-violet-100">
@@ -597,6 +791,30 @@ export default function GroqStrategyStudio({
                         <div className="whitespace-pre-wrap break-words text-[13px] leading-relaxed">
                           {msg.text}
                         </div>
+
+                        {/* Interactive BYOK Fallback Action Strip inside Fallback Reply */}
+                        {msg.needsApiKey && (
+                          <div className="mt-3 flex flex-wrap items-center gap-2.5 border-t border-white/10 pt-2.5 font-mono text-[11px]">
+                            <button
+                              type="button"
+                              onClick={() => promptForApiKey()}
+                              className="inline-flex items-center gap-1.5 rounded-full bg-amber-300 px-3.5 py-1 font-semibold text-zinc-950 transition hover:bg-amber-200"
+                            >
+                              <KeyRound className="h-3 w-3" />
+                              <span>Paste Your Groq API Key</span>
+                            </button>
+                            <span className="text-zinc-400">Get your own API key:</span>
+                            <a
+                              href={GROQ_CONSOLE_KEYS_URL}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-violet-300 underline decoration-violet-400/50 underline-offset-2 hover:text-white"
+                            >
+                              <span>console.groq.com/keys</span>
+                              <ExternalLink className="h-3 w-3" />
+                            </a>
+                          </div>
+                        )}
 
                         {/* Live Strategy Rule Brief Card (while collaborating before/during build) */}
                         {!isUser &&
@@ -922,13 +1140,27 @@ export default function GroqStrategyStudio({
                   </span>
                 </span>
 
+                {/* BYOK API Key Pill Button + Direct Get Key Link */}
+                <button
+                  type="button"
+                  onClick={() => setShowKeyPanel((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 font-mono text-[10px] font-medium transition ${
+                    userApiKey
+                      ? "border-emerald-300/35 bg-emerald-400/12 text-emerald-200 hover:bg-emerald-400/20"
+                      : "border-amber-300/35 bg-amber-400/12 text-amber-200 hover:bg-amber-400/20"
+                  }`}
+                >
+                  <KeyRound className="h-3 w-3" />
+                  <span>{maskedKeyLabel ? `Key: ${maskedKeyLabel}` : "Add Groq Key"}</span>
+                </button>
+
                 {/* Compact Quota Pill */}
                 <span
                   data-testid="groq-quota-badge"
                   className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[10px] ${
                     allExhausted
                       ? "border-rose-400/40 bg-rose-500/15 text-rose-200"
-                      : groqConfigured
+                      : effectiveGroqReady
                       ? "border-emerald-300/30 bg-emerald-400/12 text-emerald-200"
                       : "border-amber-300/30 bg-amber-400/10 text-amber-200"
                   }`}
@@ -937,7 +1169,7 @@ export default function GroqStrategyStudio({
                     className={`h-1.5 w-1.5 rounded-full ${
                       allExhausted
                         ? "bg-rose-400"
-                        : groqConfigured
+                        : effectiveGroqReady
                         ? "bg-emerald-300"
                         : "bg-amber-300"
                     }`}
@@ -1007,7 +1239,7 @@ export default function GroqStrategyStudio({
         </div>
       </div>
 
-      {/* Centered Suggestion Pills Below the Glowing Hero Box (NeuroPilot Style) */}
+      {/* Centered Suggestion Pills Below the Glowing Hero Box + Always-Visible Get Key Link */}
       <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
         {heroPills.map((pill) => (
           <button
@@ -1020,6 +1252,19 @@ export default function GroqStrategyStudio({
             {pill.label}
           </button>
         ))}
+      </div>
+
+      <div className="mt-2.5 flex items-center justify-center gap-1.5 font-mono text-[11px] text-zinc-400">
+        <span>Get your own API key:</span>
+        <a
+          href={GROQ_CONSOLE_KEYS_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1 text-violet-300 underline decoration-violet-400/40 underline-offset-2 transition hover:text-white"
+        >
+          <span>console.groq.com/keys</span>
+          <ExternalLink className="h-3 w-3" />
+        </a>
       </div>
     </section>
   );

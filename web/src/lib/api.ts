@@ -17,6 +17,48 @@ import type {
 const API_BASE =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") || "http://127.0.0.1:8000";
 
+export const GROQ_BYOK_STORAGE_KEY = "quantbench_user_groq_api_key";
+export const GROQ_CONSOLE_KEYS_URL = "https://console.groq.com/keys";
+
+export function getStoredGroqApiKey(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return (window.localStorage.getItem(GROQ_BYOK_STORAGE_KEY) || "").trim();
+  } catch {
+    return "";
+  }
+}
+
+export function setStoredGroqApiKey(key: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    const cleaned = key.trim();
+    if (cleaned) {
+      window.localStorage.setItem(GROQ_BYOK_STORAGE_KEY, cleaned);
+    } else {
+      window.localStorage.removeItem(GROQ_BYOK_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage quota / private mode failures
+  }
+}
+
+export function clearStoredGroqApiKey(): void {
+  setStoredGroqApiKey("");
+}
+
+export class ApiMissingKeyError extends Error {
+  public readonly status: number;
+  public readonly keyUrl: string;
+
+  constructor(detail: string, keyUrl: string = GROQ_CONSOLE_KEYS_URL) {
+    super(detail);
+    this.name = "ApiMissingKeyError";
+    this.status = 401;
+    this.keyUrl = keyUrl;
+  }
+}
+
 export class ApiRateLimitError extends Error {
   public readonly status: number;
   public readonly payload: ExhaustedQuotaError;
@@ -30,10 +72,12 @@ export class ApiRateLimitError extends Error {
 }
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const userGroqKey = getStoredGroqApiKey();
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
+      ...(userGroqKey ? { "X-Groq-Api-Key": userGroqKey } : {}),
       ...(init?.headers ?? {}),
     },
     cache: "no-store",
@@ -43,6 +87,15 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
     let detail = `Request failed (${res.status})`;
     try {
       const body = (await res.json()) as Record<string, unknown>;
+      if (res.status === 401 && body.code === "MISSING_GROQ_API_KEY") {
+        throw new ApiMissingKeyError(
+          String(
+            body.detail ||
+              "Please paste your own Groq API key to chat with the Strategy Agent."
+          ),
+          typeof body.key_url === "string" ? body.key_url : GROQ_CONSOLE_KEYS_URL
+        );
+      }
       if (res.status === 429 && body.code === "ALL_MODELS_EXHAUSTED") {
         throw new ApiRateLimitError(429, {
           exhaustedAll: true,
@@ -57,7 +110,7 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
         detail = body.detail;
       }
     } catch (err) {
-      if (err instanceof ApiRateLimitError) throw err;
+      if (err instanceof ApiRateLimitError || err instanceof ApiMissingKeyError) throw err;
     }
     throw new Error(detail);
   }

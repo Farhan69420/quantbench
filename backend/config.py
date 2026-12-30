@@ -88,6 +88,10 @@ class RuntimeSettings(BaseModel):
     groq_api_key: str = ""
     groq_base_url: str = "https://api.groq.com/openai/v1"
     groq_default_model: str = "openai/gpt-oss-120b"
+    groq_byok_mode: bool = False
+    database_url: str = ""
+    cors_origins: str = ""
+    allow_vercel_previews: bool = True
     api_host: str = "127.0.0.1"
     api_port: int = 8000
 
@@ -98,6 +102,27 @@ class RuntimeSettings(BaseModel):
     @property
     def has_groq_key(self) -> bool:
         return bool(self.groq_api_key.strip())
+
+    @property
+    def has_database_url(self) -> bool:
+        return bool(self.database_url.strip())
+
+    @property
+    def parsed_cors_origins(self) -> list[str]:
+        base = [
+            "http://localhost:3000",
+            "http://127.0.0.1:3000",
+            "http://localhost:3001",
+            "http://127.0.0.1:3001",
+        ]
+        extras = [o.strip().rstrip("/") for o in self.cors_origins.split(",") if o.strip()]
+        seen: set[str] = set()
+        out: list[str] = []
+        for origin in base + extras:
+            if origin not in seen:
+                seen.add(origin)
+                out.append(origin)
+        return out
 
 
 def _env_or_dotenv(name: str, default: str = "") -> str:
@@ -113,6 +138,11 @@ def _env_or_dotenv(name: str, default: str = "") -> str:
     return default
 
 
+def _env_bool(name: str, default: bool = False) -> bool:
+    raw = _env_or_dotenv(name, "true" if default else "false").lower()
+    return raw in ("1", "true", "yes", "on")
+
+
 def get_settings() -> RuntimeSettings:
     return RuntimeSettings(
         massive_api_key=_env_or_dotenv("MASSIVE_API_KEY", ""),
@@ -123,8 +153,12 @@ def get_settings() -> RuntimeSettings:
         ).rstrip("/"),
         groq_default_model=_env_or_dotenv("GROQ_DEFAULT_MODEL", "openai/gpt-oss-120b")
         or "openai/gpt-oss-120b",
+        groq_byok_mode=_env_bool("GROQ_BYOK_MODE", default=False),
+        database_url=_env_or_dotenv("DATABASE_URL", ""),
+        cors_origins=_env_or_dotenv("CORS_ORIGINS", ""),
+        allow_vercel_previews=_env_bool("ALLOW_VERCEL_PREVIEWS", default=True),
         api_host=_env_or_dotenv("QUANT_API_HOST", "127.0.0.1"),
-        api_port=int(_env_or_dotenv("QUANT_API_PORT", "8000")),
+        api_port=int(_env_or_dotenv("PORT", _env_or_dotenv("QUANT_API_PORT", "8000"))),
     )
 
 

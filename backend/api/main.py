@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -11,9 +11,10 @@ from backend.ai.groq_builder import (
     AllModelsExhaustedError,
     ChatTurn,
     GroqStrategyBuilder,
+    MissingGroqApiKeyError,
     StrategySpec,
 )
-from backend.config import load_symbols_config
+from backend.config import get_settings, load_symbols_config
 from backend.engine.models import BrokerOverride
 from backend.engine.prop_firm import PropFirmConfig
 from backend.services.workbench_service import (
@@ -69,14 +70,11 @@ def create_app(
         version="0.2.0",
         description="Local-first CFD quant testing workbench API with Groq AI strategy builder",
     )
+    settings = get_settings()
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[
-            "http://localhost:3000",
-            "http://127.0.0.1:3000",
-            "http://localhost:3001",
-            "http://127.0.0.1:3001",
-        ],
+        allow_origins=settings.parsed_cors_origins,
+        allow_origin_regex=r"https://.*\.vercel\.app" if settings.allow_vercel_previews else None,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -88,8 +86,18 @@ def create_app(
     app.state.ai_builder = builder
 
     @app.get("/api/health")
-    def health() -> dict[str, object]:
-        return svc.health()
+    def health(
+        x_groq_api_key: str | None = Header(default=None, alias="X-Groq-Api-Key"),
+    ) -> dict[str, object]:
+        user_has_key = bool((x_groq_api_key or "").strip())
+        payload = svc.health(user_has_groq_key=user_has_key)
+        b_settings = builder.settings
+        byok = b_settings.groq_byok_mode
+        payload["byok_mode"] = byok
+        payload["groq_configured"] = user_has_key if byok else (user_has_key or b_settings.has_groq_key)
+        payload["groq_default_model"] = b_settings.groq_default_model
+        payload["groq_base_url"] = b_settings.groq_base_url
+        return payload
 
     @app.get("/api/config")
     def config() -> dict[str, object]:
@@ -168,18 +176,26 @@ def create_app(
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @app.get("/api/ai/models")
-    def list_ai_models() -> dict[str, object]:
-        return builder.list_models_status()
+    def list_ai_models(
+        x_groq_api_key: str | None = Header(default=None, alias="X-Groq-Api-Key"),
+    ) -> dict[str, object]:
+        return builder.list_models_status(user_has_key=bool((x_groq_api_key or "").strip()))
 
     @app.post("/api/ai/draft")
-    def draft_strategy(req: DraftStrategyRequest):
+    def draft_strategy(
+        req: DraftStrategyRequest,
+        x_groq_api_key: str | None = Header(default=None, alias="X-Groq-Api-Key"),
+    ):
         try:
             result = builder.draft_strategy(
                 prompt=req.prompt,
                 model=req.model,
                 auto_fallback=req.auto_fallback,
+                api_key_override=x_groq_api_key,
             )
             return result.model_dump()
+        except MissingGroqApiKeyError as exc:
+            return JSONResponse(status_code=401, content=exc.to_payload())
         except AllModelsExhaustedError as exc:
             return JSONResponse(status_code=429, content=exc.to_payload())
 
@@ -191,27 +207,39 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/ai/chat")
-    def chat_strategy(req: StrategyChatRequest):
+    def chat_strategy(
+        req: StrategyChatRequest,
+        x_groq_api_key: str | None = Header(default=None, alias="X-Groq-Api-Key"),
+    ):
         try:
             result = builder.chat_assistant(
                 messages=req.messages,
                 context=req.context,
                 model=req.model,
                 auto_fallback=req.auto_fallback,
+                api_key_override=x_groq_api_key,
             )
             return result.model_dump()
+        except MissingGroqApiKeyError as exc:
+            return JSONResponse(status_code=401, content=exc.to_payload())
         except AllModelsExhaustedError as exc:
             return JSONResponse(status_code=429, content=exc.to_payload())
 
     @app.post("/api/ai/agent")
-    def agent_turn(req: AgentTurnRequest):
+    def agent_turn(
+        req: AgentTurnRequest,
+        x_groq_api_key: str | None = Header(default=None, alias="X-Groq-Api-Key"),
+    ):
         try:
             result, _ = builder.agent_turn(
                 messages=req.messages,
                 context=req.context,
                 model=req.model,
                 auto_fallback=req.auto_fallback,
+                api_key_override=x_groq_api_key,
             )
+        except MissingGroqApiKeyError as exc:
+            return JSONResponse(status_code=401, content=exc.to_payload())
         except AllModelsExhaustedError as exc:
             return JSONResponse(status_code=429, content=exc.to_payload())
 

@@ -509,3 +509,89 @@ def test_agent_endpoint_builds_registers_and_backtests(tmp_path: Path) -> None:
     assert body["backtest_run_id"] is not None
     assert body["backtest_metrics"] is not None
     assert "Backtested" in body["reply"]
+
+
+def test_byok_mode_requires_user_header_and_forwards_key(tmp_path: Path) -> None:
+    seen_auth_headers: list[str] = []
+    converse_payload = json.dumps(
+        {
+            "action": "converse",
+            "reply": "Got it — what timeframe and stop-loss rule do you prefer on XAUUSD?",
+            "strategy_brief": {
+                "symbol": "XAUUSD",
+                "timeframe": "15m",
+                "lookback_days": 30,
+                "summary": "Gold breakout draft",
+                "entry_rules": [],
+                "exit_rules": [],
+                "risk_rules": [],
+                "ready_to_build": False,
+            },
+            "suggested_quick_replies": ["15m London open", "1.5x ATR stop"],
+        }
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_auth_headers.append(request.headers.get("authorization", ""))
+        return _groq_ok_response(converse_payload, rem_req="98")
+
+    byok_settings = RuntimeSettings(
+        groq_api_key="gsk_server_key_must_be_ignored_in_byok",
+        groq_base_url="https://api.groq.com/openai/v1",
+        groq_default_model="openai/gpt-oss-120b",
+        groq_byok_mode=True,
+    )
+    builder = GroqStrategyBuilder(
+        settings=byok_settings,
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+        generated_dir=tmp_path / "generated",
+    )
+    svc = WorkbenchService(
+        cache_dir=tmp_path / "parquet",
+        runs_dir=tmp_path / "runs",
+        generated_dir=tmp_path / "generated",
+    )
+    app = create_app(service=svc, ai_builder=builder)
+    client = TestClient(app)
+
+    # 1. Without X-Groq-Api-Key, health reports byok_mode=True & groq_configured=False
+    h_no_key = client.get("/api/health")
+    assert h_no_key.status_code == 200
+    assert h_no_key.json()["byok_mode"] is True
+    assert h_no_key.json()["groq_configured"] is False
+    assert h_no_key.json()["groq_key_url"] == "https://console.groq.com/keys"
+
+    # 2. Chatting without key returns clean 401 MISSING_GROQ_API_KEY fallback payload
+    r_missing = client.post(
+        "/api/ai/agent",
+        json={
+            "messages": [{"role": "user", "content": "Help me design a gold breakout"}],
+            "context": {"symbol": "XAUUSD", "timeframe": "15m"},
+        },
+    )
+    assert r_missing.status_code == 401
+    err = r_missing.json()
+    assert err["code"] == "MISSING_GROQ_API_KEY"
+    assert err["byok_required"] is True
+    assert err["key_url"] == "https://console.groq.com/keys"
+    assert seen_auth_headers == []
+
+    # 3. With X-Groq-Api-Key header, request succeeds using the user's key and never leaks it
+    user_key = "gsk_user_byok_test_key_999"
+    r_ok = client.post(
+        "/api/ai/agent",
+        headers={"X-Groq-Api-Key": user_key},
+        json={
+            "messages": [{"role": "user", "content": "Help me design a gold breakout"}],
+            "context": {"symbol": "XAUUSD", "timeframe": "15m"},
+        },
+    )
+    assert r_ok.status_code == 200
+    assert seen_auth_headers == [f"Bearer {user_key}"]
+    assert user_key not in r_ok.text
+    assert r_ok.json()["ok"] is True
+
+    # 4. Health with user header reflects groq_configured=True
+    h_with_key = client.get("/api/health", headers={"X-Groq-Api-Key": user_key})
+    assert h_with_key.status_code == 200
+    assert h_with_key.json()["groq_configured"] is True

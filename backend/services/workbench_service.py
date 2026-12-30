@@ -19,6 +19,7 @@ from backend.config import (
 )
 from backend.data.cache import ParquetBarCache, resample_bars
 from backend.data.massive_client import MassiveClient
+from backend.db.neon_store import NeonRunStore
 from backend.engine.models import BrokerOverride
 from backend.engine.prop_firm import PropFirmConfig, evaluate_prop_firm_challenge
 from backend.engine.runner import run_replay
@@ -185,17 +186,24 @@ class WorkbenchService:
         self.runs_dir.mkdir(parents=True, exist_ok=True)
         self.client = client or MassiveClient()
         self.generated_dir = generated_dir
+        self.neon = NeonRunStore(get_settings().database_url)
 
-    def health(self) -> dict[str, Any]:
+    def health(self, user_has_groq_key: bool = False) -> dict[str, Any]:
         settings = get_settings()
+        effective_groq = bool(user_has_groq_key) or (
+            not settings.groq_byok_mode and settings.has_groq_key
+        )
         return {
             "status": "ok",
             "engine": "ready",
             "ai_provider": "groq",
-            "groq_configured": settings.has_groq_key,
+            "groq_configured": effective_groq,
+            "byok_mode": settings.groq_byok_mode,
+            "groq_key_url": "https://console.groq.com/keys",
             "groq_base_url": settings.groq_base_url,
             "groq_default_model": settings.groq_default_model,
             "massive_key_configured": settings.has_massive_key,
+            "neon_connected": self.neon.connected,
             "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         }
 
@@ -326,10 +334,13 @@ class WorkbenchService:
             persist=True,
             runs_dir=self.runs_dir,
         )
+        meta_dump = res.metadata.model_dump()
+        metrics_dump = res.metrics.model_dump()
+        self.neon.save_run(meta_dump, metrics_dump)
         return {
             "run_id": res.run_id,
-            "metadata": res.metadata.model_dump(),
-            "metrics": res.metrics.model_dump(),
+            "metadata": meta_dump,
+            "metrics": metrics_dump,
         }
 
     def run_walk_forward(self, req: WalkForwardRequest) -> dict[str, Any]:
@@ -355,15 +366,18 @@ class WorkbenchService:
             persist=True,
             runs_dir=self.runs_dir,
         )
+        meta_dump = res.metadata.model_dump()
+        metrics_dump = {
+            **res.oos_metrics.model_dump(),
+            "oos_only": True,
+            "fold_count": len(res.folds),
+            "folds": [f.model_dump() for f in res.folds],
+        }
+        self.neon.save_run(meta_dump, metrics_dump)
         return {
             "run_id": res.run_id,
-            "metadata": res.metadata.model_dump(),
-            "metrics": {
-                **res.oos_metrics.model_dump(),
-                "oos_only": True,
-                "fold_count": len(res.folds),
-                "folds": [f.model_dump() for f in res.folds],
-            },
+            "metadata": meta_dump,
+            "metrics": metrics_dump,
         }
 
     def list_runs(
@@ -372,27 +386,28 @@ class WorkbenchService:
         run_type: str | None = None,
         limit: int = 50,
     ) -> list[dict[str, Any]]:
-        if not self.runs_dir.exists():
-            return []
-        entries: list[dict[str, Any]] = []
-        for meta_file in self.runs_dir.glob("*/metadata.json"):
-            try:
-                meta = json.loads(meta_file.read_text(encoding="utf-8"))
-                metrics_file = meta_file.parent / "metrics.json"
-                metrics = (
-                    json.loads(metrics_file.read_text(encoding="utf-8"))
-                    if metrics_file.exists()
-                    else {}
-                )
-            except Exception:
-                continue
-            if symbol and meta.get("symbol") != symbol:
-                continue
-            if run_type and meta.get("run_type") != run_type:
-                continue
-            entries.append(
-                {
-                    "run_id": meta.get("run_id"),
+        entries_by_id: dict[str, dict[str, Any]] = {}
+        if self.runs_dir.exists():
+            for meta_file in self.runs_dir.glob("*/metadata.json"):
+                try:
+                    meta = json.loads(meta_file.read_text(encoding="utf-8"))
+                    metrics_file = meta_file.parent / "metrics.json"
+                    metrics = (
+                        json.loads(metrics_file.read_text(encoding="utf-8"))
+                        if metrics_file.exists()
+                        else {}
+                    )
+                except Exception:
+                    continue
+                if symbol and meta.get("symbol") != symbol:
+                    continue
+                if run_type and meta.get("run_type") != run_type:
+                    continue
+                rid = str(meta.get("run_id") or "")
+                if not rid:
+                    continue
+                entries_by_id[rid] = {
+                    "run_id": rid,
                     "run_type": meta.get("run_type"),
                     "created_at_utc": meta.get("created_at_utc"),
                     "symbol": meta.get("symbol"),
@@ -410,7 +425,14 @@ class WorkbenchService:
                         "win_rate_pct": metrics.get("win_rate_pct", 0.0),
                     },
                 }
-            )
+
+        # Merge Neon Postgres history so runs survive container restarts on cloud hosts
+        for neon_entry in self.neon.list_runs(symbol=symbol, run_type=run_type, limit=limit):
+            rid = str(neon_entry.get("run_id") or "")
+            if rid and rid not in entries_by_id:
+                entries_by_id[rid] = neon_entry
+
+        entries = list(entries_by_id.values())
         entries.sort(key=lambda x: str(x.get("created_at_utc", "")), reverse=True)
         return entries[:limit]
 

@@ -105,6 +105,7 @@ export default function WorkbenchView() {
   const [detailLoading, setDetailLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [aiBuilderExpanded, setAiBuilderExpanded] = useState<boolean>(true);
+  const [userHasGroqKey, setUserHasGroqKey] = useState<boolean>(false);
   const [tradeFilter, setTradeFilter] = useState<"all" | "long" | "short">("all");
 
   const jumpToSection = (section: NavSection) => {
@@ -371,7 +372,7 @@ export default function WorkbenchView() {
           symbols={SYMBOLS}
           activeSymbol={symbol}
           onSelectSymbol={handleSymbolChange}
-          groqConfigured={Boolean(health?.groq_configured)}
+          groqConfigured={userHasGroqKey || Boolean(!health?.byok_mode && health?.groq_configured)}
           onRefresh={() => void refreshInitial()}
           runCount={runs.length}
         />
@@ -380,9 +381,11 @@ export default function WorkbenchView() {
           {/* Highlighted Top Hero: Conversational Animated-Border AI Strategy Architect */}
           <GroqStrategyStudio
             groqConfigured={Boolean(health?.groq_configured)}
+            byokMode={Boolean(health?.byok_mode)}
             defaultModel={health?.groq_default_model || "openai/gpt-oss-120b"}
             models={aiModels}
             onModelsUpdated={setAiModels}
+            onUserKeyChange={setUserHasGroqKey}
             context={studioContext}
             onRegistered={handleStrategyRegistered}
             onAgentBacktestComplete={handleAgentBacktestComplete}

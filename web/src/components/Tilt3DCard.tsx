@@ -14,6 +14,7 @@ import {
 interface Tilt3DCardProps {
   children: React.ReactNode;
   className?: string;
+  wrapperClassName?: string;
   maxTilt?: number;
   glareColor?: string;
   id?: string;
@@ -25,6 +26,7 @@ interface Tilt3DCardProps {
 export function Tilt3DCard({
   children,
   className = "",
+  wrapperClassName = "",
   maxTilt = 9,
   glareColor = "rgba(167, 139, 250, 0.22)",
   id,
@@ -65,7 +67,7 @@ export function Tilt3DCard({
   };
 
   return (
-    <div id={id} style={{ perspective: "1200px" }} className="min-w-0">
+    <div id={id} style={{ perspective: "1200px" }} className={`min-w-0 ${wrapperClassName}`}>
       <motion.div
         ref={ref}
         onMouseEnter={() => setHovered(true)}

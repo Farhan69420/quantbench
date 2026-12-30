@@ -227,7 +227,7 @@ function Hero3DStage({ reducedMotion }: { reducedMotion: boolean }) {
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
       style={{ perspective: "1600px" }}
-      className="relative mx-auto w-full max-w-6xl overflow-x-clip py-6"
+      className="relative mx-auto w-full max-w-6xl overflow-x-clip pt-6 pb-8 lg:pt-24"
     >
       {/* Receding 3D Perspective Floor Grid directly underneath the floating terminal */}
       <div
@@ -262,7 +262,7 @@ function Hero3DStage({ reducedMotion }: { reducedMotion: boolean }) {
           }
           className="relative mx-auto w-full"
         >
-          {/* Floating Z-Depth Satellite 1: Top-Left Prop Firm Pass Odds (pops +72px toward viewer) */}
+          {/* Floating Z-Depth Satellite 1: Top-Left Prop Firm Pass Odds (cleanly above terminal bezel) */}
           <motion.div
             style={
               reducedMotion
@@ -272,7 +272,7 @@ function Hero3DStage({ reducedMotion }: { reducedMotion: boolean }) {
                     transform: "translateZ(72px)",
                   }
             }
-            className="bento-lavender pointer-events-none absolute -top-6 -left-2 z-30 hidden w-56 rounded-[22px] p-3.5 shadow-[0_24px_50px_-14px_rgba(0,0,0,0.85)] lg:block"
+            className="bento-lavender pointer-events-none absolute -top-24 left-3 z-30 hidden w-60 rounded-[22px] p-3.5 shadow-[0_24px_50px_-14px_rgba(0,0,0,0.85)] lg:block"
           >
             <div className="flex items-center justify-between font-mono text-[10px] text-violet-200/80 uppercase">
               <span>Prop Pass Odds</span>
@@ -289,7 +289,7 @@ function Hero3DStage({ reducedMotion }: { reducedMotion: boolean }) {
             </div>
           </motion.div>
 
-          {/* Floating Z-Depth Satellite 2: Top-Right Groq Auto-Failover Badge (+88px Z-depth) */}
+          {/* Floating Z-Depth Satellite 2: Top-Right Groq Auto-Failover Badge (cleanly above terminal bezel) */}
           <motion.div
             style={
               reducedMotion
@@ -299,7 +299,7 @@ function Hero3DStage({ reducedMotion }: { reducedMotion: boolean }) {
                     transform: "translateZ(88px)",
                   }
             }
-            className="bento-sky pointer-events-none absolute -top-7 right-2 z-30 hidden w-64 rounded-[22px] p-3.5 shadow-[0_24px_50px_-14px_rgba(0,0,0,0.85)] lg:block"
+            className="bento-sky pointer-events-none absolute -top-24 right-3 z-30 hidden w-64 rounded-[22px] p-3.5 shadow-[0_24px_50px_-14px_rgba(0,0,0,0.85)] lg:block"
           >
             <div className="flex items-center gap-2 font-mono text-[10px] text-sky-200">
               <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
@@ -746,7 +746,8 @@ export default function LandingPage() {
             <div className="grid gap-5 md:grid-cols-6">
               {/* Monolith 1: Conversational Groq AI Agent */}
               <Tilt3DCard
-                className="bento-sky rounded-[28px] p-7 md:col-span-3"
+                wrapperClassName="md:col-span-3"
+                className="bento-sky h-full rounded-[28px] p-7"
                 glareColor="rgba(59, 158, 255, 0.25)"
               >
                 <div className="mb-5 flex items-center justify-between">
@@ -785,7 +786,8 @@ export default function LandingPage() {
 
               {/* Monolith 2: Prop Firm Challenge Predictor */}
               <Tilt3DCard
-                className="bento-lavender rounded-[28px] p-7 md:col-span-3"
+                wrapperClassName="md:col-span-3"
+                className="bento-lavender h-full rounded-[28px] p-7"
                 glareColor="rgba(167, 139, 250, 0.28)"
               >
                 <div className="mb-5 flex items-center justify-between">
@@ -820,7 +822,8 @@ export default function LandingPage() {
 
               {/* Monolith 3: Leveraged CFD SimBroker */}
               <Tilt3DCard
-                className="bento-mint rounded-[28px] p-7 md:col-span-3"
+                wrapperClassName="md:col-span-3"
+                className="bento-mint h-full rounded-[28px] p-7"
                 glareColor="rgba(52, 211, 153, 0.25)"
               >
                 <div className="mb-4 flex items-center justify-between">
@@ -840,7 +843,8 @@ export default function LandingPage() {
 
               {/* Monolith 4: Purged Walk-Forward Validation */}
               <Tilt3DCard
-                className="bento-peach rounded-[28px] p-7 md:col-span-3"
+                wrapperClassName="md:col-span-3"
+                className="bento-peach h-full rounded-[28px] p-7"
                 glareColor="rgba(251, 113, 133, 0.25)"
               >
                 <div className="mb-4 flex items-center justify-between">

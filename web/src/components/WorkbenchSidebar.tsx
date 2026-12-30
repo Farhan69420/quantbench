@@ -3,7 +3,8 @@
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
-import { Menu, X } from "lucide-react";
+import { LogOut, Menu, X } from "lucide-react";
+import type { AuthUser } from "@/lib/types";
 import {
   AnimatedActivity,
   AnimatedAward,
@@ -39,6 +40,8 @@ interface WorkbenchSidebarProps {
   groqConfigured: boolean;
   onRefresh: () => void;
   runCount: number;
+  user?: AuthUser | null;
+  onSignOut?: () => void;
 }
 
 export default function WorkbenchSidebar({
@@ -50,6 +53,8 @@ export default function WorkbenchSidebar({
   groqConfigured,
   onRefresh,
   runCount,
+  user,
+  onSignOut,
 }: WorkbenchSidebarProps) {
   const [collapsed, setCollapsed] = useState<boolean>(false);
   const [mobileOpen, setMobileOpen] = useState<boolean>(false);
@@ -326,7 +331,7 @@ export default function WorkbenchSidebar({
         </div>
       </div>
 
-      {/* Bottom Profile / Live Engine Status Footer (Mirrors "SM • Studio Member") */}
+      {/* Bottom User Account Profile + Sign Out Footer */}
       <div className="mt-3 border-t border-white/10 pt-3">
         <div
           className={`flex items-center gap-2.5 rounded-2xl px-2 py-1.5 transition hover:bg-white/[0.05] ${
@@ -334,8 +339,8 @@ export default function WorkbenchSidebar({
           }`}
         >
           <div className="flex min-w-0 items-center gap-2.5">
-            <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/[0.09] font-mono text-xs font-semibold text-white">
-              QB
+            <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-violet-300/35 bg-gradient-to-br from-violet-500/30 to-sky-500/25 font-mono text-xs font-semibold text-white uppercase">
+              {(user?.full_name || user?.email || "QB").slice(0, 2)}
               <span
                 className={`absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#14151c] ${
                   groqConfigured ? "bg-emerald-400" : "bg-amber-400"
@@ -345,15 +350,25 @@ export default function WorkbenchSidebar({
             {!isCompact && (
               <div className="min-w-0">
                 <div className="truncate text-xs font-semibold text-white">
-                  {groqConfigured ? "Groq API Ready" : "Local Engine"}
+                  {user?.full_name || "Quant Trader"}
                 </div>
                 <div className="truncate font-mono text-[10px] text-zinc-400">
-                  6 Live Massive Feeds
+                  {user?.email || (groqConfigured ? "Groq Ready" : "BYOK Mode")}
                 </div>
               </div>
             )}
           </div>
-          {!isCompact && <AnimatedChevronRight size={14} className="text-zinc-500" />}
+          {!isCompact && onSignOut && (
+            <button
+              type="button"
+              onClick={onSignOut}
+              title="Sign out"
+              aria-label="Sign out"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-rose-500/15 hover:text-rose-200"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
       </div>
     </div>

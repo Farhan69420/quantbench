@@ -1,6 +1,8 @@
 import type {
   AgentTurnResponse,
   AiModelsResponse,
+  AuthSessionResponse,
+  AuthUser,
   DraftStrategyResponse,
   ExhaustedQuotaError,
   HealthResponse,
@@ -20,6 +22,34 @@ const API_BASE =
 
 export const GROQ_BYOK_STORAGE_KEY = "quantbench_user_groq_api_key";
 export const GROQ_CONSOLE_KEYS_URL = "https://console.groq.com/keys";
+export const AUTH_TOKEN_STORAGE_KEY = "quantbench_auth_token";
+
+export function getStoredAuthToken(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return (window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY) || "").trim();
+  } catch {
+    return "";
+  }
+}
+
+export function setStoredAuthToken(token: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    const cleaned = token.trim();
+    if (cleaned) {
+      window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, cleaned);
+    } else {
+      window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage failures
+  }
+}
+
+export function clearStoredAuthToken(): void {
+  setStoredAuthToken("");
+}
 
 export function getStoredGroqApiKey(): string {
   if (typeof window === "undefined") return "";
@@ -74,6 +104,7 @@ export class ApiRateLimitError extends Error {
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const userGroqKey = getStoredGroqApiKey();
+  const authToken = getStoredAuthToken();
   const isGet = !init?.method || init.method.toUpperCase() === "GET";
   const maxAttempts = isGet ? 2 : 1;
 
@@ -85,6 +116,7 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
         headers: {
           "Content-Type": "application/json",
           ...(userGroqKey ? { "X-Groq-Api-Key": userGroqKey } : {}),
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
           ...(init?.headers ?? {}),
         },
         cache: "no-store",
@@ -312,4 +344,33 @@ export function agentTurnApi(payload: AgentTurnPayload): Promise<AgentTurnRespon
       broker_override: payload.broker_override,
     }),
   });
+}
+
+export function registerAccountApi(
+  email: string,
+  password: string,
+  fullName: string
+): Promise<AuthSessionResponse> {
+  return apiFetch<AuthSessionResponse>("/api/auth/register", {
+    method: "POST",
+    body: JSON.stringify({ email, password, full_name: fullName }),
+  });
+}
+
+export function loginAccountApi(
+  email: string,
+  password: string
+): Promise<AuthSessionResponse> {
+  return apiFetch<AuthSessionResponse>("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
+  });
+}
+
+export function fetchCurrentUserApi(): Promise<{ authenticated: boolean; user: AuthUser }> {
+  return apiFetch<{ authenticated: boolean; user: AuthUser }>("/api/auth/me");
+}
+
+export function logoutAccountApi(): Promise<{ ok: boolean }> {
+  return apiFetch<{ ok: boolean }>("/api/auth/logout", { method: "POST" });
 }

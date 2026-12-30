@@ -64,6 +64,17 @@ class NeonRunStore:
                         );
                         """
                     )
+                    cur.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS quantbench_users (
+                            id TEXT PRIMARY KEY,
+                            email TEXT UNIQUE NOT NULL,
+                            full_name TEXT NOT NULL,
+                            password_hash TEXT NOT NULL,
+                            created_at_utc TEXT NOT NULL
+                        );
+                        """
+                    )
                 conn.commit()
             self._enabled = True
         except Exception as exc:
@@ -224,3 +235,58 @@ class NeonRunStore:
         except Exception as exc:
             logger.warning("Failed to list strategies from Neon Postgres: %s", exc)
             return []
+
+    def create_user(
+        self,
+        *,
+        user_id: str,
+        email: str,
+        full_name: str,
+        password_hash: str,
+        created_at_utc: str,
+    ) -> None:
+        if not self._enabled:
+            return
+        try:
+            with self._connect() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        INSERT INTO quantbench_users (id, email, full_name, password_hash, created_at_utc)
+                        VALUES (%s, %s, %s, %s, %s)
+                        ON CONFLICT (email) DO NOTHING;
+                        """,
+                        (user_id, email, full_name, password_hash, created_at_utc),
+                    )
+                conn.commit()
+        except Exception as exc:
+            logger.warning("Failed to persist user to Neon Postgres: %s", exc)
+
+    def get_user_by_email(self, email: str) -> dict[str, Any] | None:
+        if not self._enabled:
+            return None
+        try:
+            with self._connect() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        SELECT id, email, full_name, password_hash, created_at_utc
+                        FROM quantbench_users
+                        WHERE email = %s
+                        LIMIT 1;
+                        """,
+                        (email,),
+                    )
+                    row = cur.fetchone()
+            if row is None:
+                return None
+            return {
+                "id": str(row[0]),
+                "email": str(row[1]),
+                "full_name": str(row[2]),
+                "password_hash": str(row[3]),
+                "created_at_utc": str(row[4]),
+            }
+        except Exception as exc:
+            logger.warning("Failed to fetch user from Neon Postgres: %s", exc)
+            return None

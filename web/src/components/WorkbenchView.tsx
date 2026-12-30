@@ -37,6 +37,8 @@ import type {
   Timeframe,
   WorkbenchConfig,
 } from "@/lib/types";
+import AuthGateScreen from "./AuthGateScreen";
+import { useAuth } from "./AuthProvider";
 import GroqStrategyStudio from "./GroqStrategyStudio";
 import LiquidBackdrop from "./LiquidBackdrop";
 import PropFirmChallengeCard from "./PropFirmChallengeCard";
@@ -64,6 +66,7 @@ function formatCurrency(v: number): string {
 }
 
 export default function WorkbenchView() {
+  const { user, loading: authLoading, signOut } = useAuth();
   const searchParams = useSearchParams();
   const [activeNav, setActiveNav] = useState<NavSection>("agent");
   const [config, setConfig] = useState<WorkbenchConfig | null>(null);
@@ -191,8 +194,10 @@ export default function WorkbenchView() {
   }, [loadRunDetail]);
 
   useEffect(() => {
-    void refreshInitial();
-  }, [refreshInitial]);
+    if (!authLoading && user) {
+      void refreshInitial();
+    }
+  }, [authLoading, user, refreshInitial]);
 
   const handleSymbolChange = (nextSym: string) => {
     setSymbol(nextSym);
@@ -375,6 +380,22 @@ export default function WorkbenchView() {
     activeRun: runDetail,
   };
 
+  if (authLoading) {
+    return (
+      <div className="relative flex min-h-screen flex-col items-center justify-center text-zinc-300">
+        <LiquidBackdrop intensity="dashboard" />
+        <div className="relative z-10 flex flex-col items-center gap-3">
+          <Loader2 className="h-7 w-7 animate-spin text-violet-300" />
+          <span className="font-mono text-xs text-zinc-400">Verifying session…</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <AuthGateScreen />;
+  }
+
   return (
     <div id="workbench-top" className="relative min-h-screen text-zinc-100">
       <LiquidBackdrop intensity="dashboard" />
@@ -390,6 +411,8 @@ export default function WorkbenchView() {
           groqConfigured={userHasGroqKey || Boolean(!health?.byok_mode && health?.groq_configured)}
           onRefresh={() => void refreshInitial()}
           runCount={runs.length}
+          user={user}
+          onSignOut={() => void signOut()}
         />
 
         <div className="min-w-0 flex-1 space-y-5">

@@ -1,5 +1,18 @@
 export type Timeframe = "1m" | "5m" | "15m" | "1h" | "4h" | "1d";
 
+export interface AuthUser {
+  id: string;
+  email: string;
+  full_name: string;
+  created_at_utc: string;
+}
+
+export interface AuthSessionResponse {
+  access_token: string;
+  token_type: string;
+  user: AuthUser;
+}
+
 export interface HealthResponse {
   status: string;
   engine: string;

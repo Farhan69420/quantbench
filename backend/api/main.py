@@ -14,6 +14,12 @@ from backend.ai.groq_builder import (
     MissingGroqApiKeyError,
     StrategySpec,
 )
+from backend.auth.auth_service import (
+    AuthError,
+    AuthService,
+    LoginRequest,
+    RegisterRequest,
+)
 from backend.config import get_settings, load_symbols_config
 from backend.engine.models import BrokerOverride
 from backend.engine.prop_firm import PropFirmConfig
@@ -82,8 +88,44 @@ def create_app(
 
     svc = service or WorkbenchService()
     builder = ai_builder or GroqStrategyBuilder()
+    auth_svc = AuthService(neon=svc.neon)
     app.state.service = svc
     app.state.ai_builder = builder
+    app.state.auth_service = auth_svc
+
+    @app.post("/api/auth/register", status_code=201)
+    def auth_register(req: RegisterRequest) -> dict[str, object]:
+        try:
+            return auth_svc.register(
+                email=req.email,
+                password=req.password,
+                full_name=req.full_name,
+            )
+        except AuthError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+    @app.post("/api/auth/login")
+    def auth_login(req: LoginRequest) -> dict[str, object]:
+        try:
+            return auth_svc.login(email=req.email, password=req.password)
+        except AuthError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+    @app.get("/api/auth/me")
+    def auth_me(
+        authorization: str | None = Header(default=None, alias="Authorization"),
+    ) -> dict[str, object]:
+        token = ""
+        if authorization and authorization.lower().startswith("bearer "):
+            token = authorization[7:].strip()
+        user = auth_svc.verify_token(token)
+        if user is None:
+            raise HTTPException(status_code=401, detail="Not authenticated.")
+        return {"authenticated": True, "user": user.model_dump()}
+
+    @app.post("/api/auth/logout")
+    def auth_logout() -> dict[str, object]:
+        return {"ok": True}
 
     @app.get("/api/health")
     def health(

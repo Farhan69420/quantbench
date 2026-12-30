@@ -5,7 +5,6 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   ArrowRightLeft,
   ArrowUp,
-  Bot,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -1264,128 +1263,130 @@ export default function GroqStrategyStudio({
               className="w-full resize-none bg-transparent text-[15px] leading-[1.65] text-white placeholder:text-zinc-500 outline-none sm:text-[16px]"
             />
 
-            {/* Bottom Toolbar Inside the Animated Border Box (NeuroPilot Style) */}
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 border-t border-white/8 pt-3">
-              <div className="flex flex-wrap items-center gap-2">
-                {/* Model Selector Pill */}
-                <div className="liquid-pill inline-flex items-center gap-1.5 rounded-full px-3 py-1.5">
-                  <Cpu className="h-3.5 w-3.5 text-violet-300" />
+            {/* Modern Single-Row Claude / Antigravity / Gemini Composer Toolbar */}
+            <div className="mt-3 flex items-center justify-between gap-2 border-t border-white/[0.07] pt-3">
+              {/* Left Minimal Interactive Controls */}
+              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                {/* Sleek Model Selector */}
+                <div className="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-2.5 py-1.5 text-xs font-medium text-zinc-100 transition hover:bg-white/[0.09]">
+                  <Cpu className="h-3.5 w-3.5 shrink-0 text-violet-300" />
                   <select
                     aria-label="Select Groq model"
                     value={selectedModel}
                     onChange={(e) => setSelectedModel(e.target.value)}
-                    className="cursor-pointer bg-transparent pr-1 font-mono text-[11px] font-medium text-zinc-100 outline-none"
+                    className="cursor-pointer bg-transparent pr-1 text-xs font-medium text-zinc-100 outline-none"
                   >
                     {modelPool.map((m) => {
                       const quotaTag = m.exhausted
-                        ? "Exhausted"
+                        ? "Cap hit"
                         : m.remaining_requests !== null
                         ? `${m.remaining_requests}/${m.rpd_limit}`
-                        : m.label;
+                        : "Free";
                       return (
                         <option
                           key={m.model_id}
                           value={m.model_id}
                           className="bg-[#0D0A18] text-zinc-100"
                         >
-                          {m.model_id} ({quotaTag})
+                          {m.label} ({quotaTag})
                         </option>
                       );
                     })}
                   </select>
                 </div>
 
-                {/* Auto-Backtest Toggle Pill */}
+                {/* Compact Auto-Backtest Toggle */}
                 <button
                   type="button"
                   onClick={() => setAutoBacktest((v) => !v)}
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 font-mono text-[11px] font-medium transition ${
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium transition ${
                     autoBacktest
-                      ? "border-emerald-300/35 bg-emerald-400/12 text-emerald-200"
-                      : "border-white/10 bg-white/[0.03] text-zinc-400 hover:text-white"
-                  }`}
-                >
-                  <Bot className="h-3.5 w-3.5" />
-                  <span>Auto-Backtest: {autoBacktest ? "ON" : "OFF"}</span>
-                </button>
-
-                {/* Active Feed Context Pill */}
-                <span className="hidden items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 font-mono text-[10px] text-zinc-300 md:inline-flex">
-                  <span className="h-1.5 w-1.5 rounded-full bg-cyan-300" />
-                  <span>
-                    {context.symbol} &bull; {context.timeframe.toUpperCase()} &bull;{" "}
-                    {context.lookbackDays >= 700 ? "2Y" : `${context.lookbackDays}d`} &bull; 1:
-                    {context.leverage}
-                  </span>
-                </span>
-
-                {/* BYOK API Key Pill Button + Direct Get Key Link */}
-                <button
-                  type="button"
-                  onClick={() => setShowKeyPanel((v) => !v)}
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 font-mono text-[10px] font-medium transition ${
-                    userApiKey
-                      ? "border-emerald-300/35 bg-emerald-400/12 text-emerald-200 hover:bg-emerald-400/20"
-                      : "border-amber-300/35 bg-amber-400/12 text-amber-200 hover:bg-amber-400/20"
-                  }`}
-                >
-                  <KeyRound className="h-3 w-3" />
-                  <span>{maskedKeyLabel ? `Key: ${maskedKeyLabel}` : "Add Groq Key"}</span>
-                </button>
-
-                {/* Compact Quota Pill */}
-                <span
-                  data-testid="groq-quota-badge"
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[10px] ${
-                    allExhausted
-                      ? "border-rose-400/40 bg-rose-500/15 text-rose-200"
-                      : effectiveGroqReady
-                      ? "border-emerald-300/30 bg-emerald-400/12 text-emerald-200"
-                      : "border-amber-300/30 bg-amber-400/10 text-amber-200"
+                      ? "bg-emerald-400/12 text-emerald-200 hover:bg-emerald-400/18"
+                      : "bg-white/[0.03] text-zinc-400 hover:bg-white/[0.07] hover:text-zinc-100"
                   }`}
                 >
                   <span
                     className={`h-1.5 w-1.5 rounded-full ${
-                      allExhausted
-                        ? "bg-rose-400"
-                        : effectiveGroqReady
-                        ? "bg-emerald-300"
-                        : "bg-amber-300"
+                      autoBacktest ? "bg-emerald-400 shadow-[0_0_8px_#34d399]" : "bg-zinc-600"
                     }`}
                   />
-                  <span>
-                    {lastModelUsed.split("/")[1] || lastModelUsed} &bull; {remainingDailyText}
-                  </span>
-                </span>
-              </div>
+                  <span>Auto-Backtest</span>
+                </button>
 
-              {/* Right Action Controls + Glowing Orange-Coral Submit Arrow */}
-              <div className="flex items-center gap-2">
+                {/* Compact BYOK Key Trigger */}
+                <button
+                  type="button"
+                  onClick={() => setShowKeyPanel((v) => !v)}
+                  title={maskedKeyLabel ? `Groq Key connected (${maskedKeyLabel})` : "Add your Groq API key"}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium transition ${
+                    userApiKey
+                      ? "bg-white/[0.04] text-zinc-200 hover:bg-white/[0.09] hover:text-white"
+                      : "bg-amber-400/15 text-amber-200 hover:bg-amber-400/25"
+                  }`}
+                >
+                  <KeyRound
+                    className={`h-3.5 w-3.5 ${userApiKey ? "text-emerald-300" : "text-amber-300"}`}
+                  />
+                  <span className="hidden sm:inline">
+                    {userApiKey ? "Key Connected" : "Add API Key"}
+                  </span>
+                </button>
+
+                {/* Failover & Model Pool Quota Popover Toggle */}
                 <button
                   type="button"
                   onClick={() => setShowSettingsRow((v) => !v)}
-                  title="Model failover settings"
+                  title="Model failover & daily quota"
                   aria-label="Toggle rate-limit failover settings"
-                  className={`flex h-8 w-8 items-center justify-center rounded-full border transition ${
+                  className={`flex h-8 w-8 items-center justify-center rounded-xl transition ${
                     showSettingsRow
-                      ? "border-violet-300/45 bg-violet-400/20 text-violet-200"
-                      : "border-white/10 bg-white/[0.03] text-zinc-400 hover:border-white/25 hover:text-white"
+                      ? "bg-violet-500/20 text-violet-200"
+                      : "text-zinc-400 hover:bg-white/[0.07] hover:text-white"
                   }`}
                 >
                   <SlidersHorizontal className="h-3.5 w-3.5" />
                 </button>
+              </div>
+
+              {/* Right Anchored Context Whisper + Clean Actions + Circular Send */}
+              <div className="flex shrink-0 items-center gap-2">
+                <div
+                  data-testid="groq-quota-badge"
+                  className="hidden items-center gap-2 text-[11.5px] text-zinc-400 lg:flex"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-1.5 w-1.5 rounded-full bg-cyan-400" />
+                    <span className="font-medium text-zinc-300">{context.symbol}</span>
+                    <span>&middot;</span>
+                    <span>{context.timeframe.toUpperCase()}</span>
+                    <span>&middot;</span>
+                    <span>1:{context.leverage}</span>
+                  </span>
+                  <span className="text-white/15">|</span>
+                  <span
+                    className={
+                      allExhausted
+                        ? "text-rose-300"
+                        : effectiveGroqReady
+                        ? "text-zinc-400"
+                        : "text-amber-300"
+                    }
+                  >
+                    {remainingDailyText}
+                  </span>
+                </div>
 
                 {messages.length > 0 && (
-                  <>
+                  <div className="flex items-center gap-1">
                     <button
                       type="button"
                       onClick={() => {
                         setMessages([]);
                         setFallbackNotice(null);
                       }}
-                      title="Clear conversation"
+                      title="New conversation"
                       aria-label="Reset conversation"
-                      className="flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-white/[0.03] text-zinc-400 transition hover:border-white/25 hover:text-white"
+                      className="flex h-8 w-8 items-center justify-center rounded-xl text-zinc-400 transition hover:bg-white/[0.07] hover:text-white"
                     >
                       <Clock className="h-3.5 w-3.5" />
                     </button>
@@ -1393,23 +1394,23 @@ export default function GroqStrategyStudio({
                     <button
                       type="button"
                       onClick={onToggleExpanded}
-                      className="rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 font-mono text-[10px] text-zinc-400 transition hover:border-white/25 hover:text-white"
+                      className="rounded-xl px-2.5 py-1.5 text-xs font-medium text-zinc-400 transition hover:bg-white/[0.07] hover:text-white"
                     >
-                      {expanded ? "Hide Thread" : `Show (${messages.length})`}
+                      {expanded ? "Hide" : `Chat (${messages.length})`}
                     </button>
-                  </>
+                  </div>
                 )}
 
                 <button
                   type="submit"
                   disabled={busy || !input.trim()}
                   aria-label="Send message to Strategy Agent"
-                  className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-orange-400 via-orange-500 to-rose-500 text-white shadow-[0_0_24px_rgba(249,115,22,0.55)] transition hover:scale-105 hover:brightness-110 disabled:opacity-40"
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-zinc-950 shadow-[0_0_24px_rgba(255,255,255,0.25)] transition hover:scale-105 hover:bg-violet-100 disabled:bg-white/15 disabled:text-zinc-500 disabled:shadow-none"
                 >
                   {busy ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
-                    <ArrowUp className="h-4 w-4" />
+                    <ArrowUp className="h-4 w-4 stroke-[2.4]" />
                   )}
                 </button>
               </div>

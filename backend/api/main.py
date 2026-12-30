@@ -202,7 +202,9 @@ def create_app(
     @app.post("/api/ai/register")
     def register_strategy(req: RegisterStrategyRequest) -> dict[str, object]:
         try:
-            return builder.register_strategy(spec=req.spec, python_code=req.python_code)
+            reg = builder.register_strategy(spec=req.spec, python_code=req.python_code)
+            svc.neon.save_strategy(reg["name"], reg["spec"], req.python_code)
+            return reg
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -277,6 +279,7 @@ def create_app(
                     spec=result.draft.strategy_spec,
                     python_code=result.draft.python_code,
                 )
+                svc.neon.save_strategy(reg["name"], reg["spec"], result.draft.python_code)
                 bt = svc.run_backtest(
                     BacktestRequest(
                         symbol=target_symbol,

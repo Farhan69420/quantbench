@@ -481,6 +481,8 @@ export default function GroqStrategyStudio({
         );
         try {
           const reg = await registerStrategyApi(res.draft.strategy_spec, res.draft.python_code);
+          // Immediately refresh Strategy dropdown list so the user's new strategy is always saved & visible
+          await onRegistered(reg.name, false);
           const bt = await runBacktestApi({
             symbol: targetSym,
             timeframe: targetTf,

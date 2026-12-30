@@ -595,3 +595,52 @@ def test_byok_mode_requires_user_header_and_forwards_key(tmp_path: Path) -> None
     h_with_key = client.get("/api/health", headers={"X-Groq-Api-Key": user_key})
     assert h_with_key.status_code == 200
     assert h_with_key.json()["groq_configured"] is True
+
+
+def test_fenced_blocks_and_json_mode_400_retry(tmp_path: Path) -> None:
+    """Verify two-block ```json + ```python parsing and automatic retry on Groq 400 json_validate_failed."""
+    fenced_response = (
+        "```json\n"
+        + json.dumps(VALID_SPEC_DICT, indent=2)
+        + "\n```\n\n```python\n"
+        + VALID_STRATEGY_CODE.strip()
+        + "\n```"
+    )
+    attempts: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        attempts.append(body)
+        # Simulate Groq 400 json_validate_failed when json_object mode is sent
+        if body.get("response_format", {}).get("type") == "json_object":
+            return httpx.Response(
+                status_code=400,
+                json={"error": {"message": "Failed to generate JSON. Please adjust your prompt."}},
+            )
+        return _groq_ok_response(fenced_response, rem_req="95")
+
+    builder = GroqStrategyBuilder(
+        settings=_test_settings(),
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+        generated_dir=tmp_path / "generated",
+    )
+
+    # 1. draft_strategy uses json_mode=False and parses fenced ```json + ```python cleanly
+    res = builder.draft_strategy("Build a 10-bar breakout on NQ 15m")
+    assert res.ok is True
+    assert res.ready_to_register is True
+    assert res.strategy_spec is not None and res.strategy_spec.name == "momentum_breakout"
+    assert "response_format" not in attempts[0]
+
+    # 2. _call_groq_with_fallback with json_mode=True recovers from HTTP 400 by retrying without json_mode
+    attempts.clear()
+    content, model_used, _, _ = builder._call_groq_with_fallback(
+        messages=[{"role": "user", "content": "hi"}],
+        requested_model="openai/gpt-oss-120b",
+        json_mode=True,
+    )
+    assert len(attempts) == 2
+    assert attempts[0].get("response_format") == {"type": "json_object"}
+    assert "response_format" not in attempts[1]
+    assert "momentum_breakout" in content
+    assert model_used == "openai/gpt-oss-120b"

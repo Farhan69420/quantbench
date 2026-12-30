@@ -707,24 +707,85 @@ export default function WorkbenchView() {
                     onChange={(e) => setStrategyName(e.target.value)}
                     className="w-full rounded-2xl border border-white/10 bg-black/45 px-3 py-2 font-mono text-xs text-zinc-100 outline-none focus:border-violet-300/50"
                   >
-                    {(
-                      config?.strategies ?? [
+                    {(() => {
+                      const allStrats = config?.strategies ?? [
                         {
                           name: "ema_crossover",
                           description: "",
                           default_params: {},
-                          source: "builtin",
+                          source: "builtin" as const,
                         },
-                        { name: "orb_15m", description: "", default_params: {}, source: "builtin" },
-                      ]
-                    ).map((s) => (
-                      <option key={s.name} value={s.name} className="bg-[#0D0A18]">
-                        {s.name} {s.source === "ollama_generated" ? "(AI)" : ""}
-                      </option>
-                    ))}
+                        {
+                          name: "orb_15m",
+                          description: "",
+                          default_params: {},
+                          source: "builtin" as const,
+                        },
+                      ];
+                      const customStrats = allStrats.filter((s) => s.source !== "builtin");
+                      const builtinStrats = allStrats.filter((s) => s.source === "builtin");
+                      return (
+                        <>
+                          {customStrats.length > 0 && (
+                            <optgroup label="★ Saved Custom Strategies" className="bg-[#0D0A18]">
+                              {customStrats.map((s) => (
+                                <option key={s.name} value={s.name} className="bg-[#0D0A18]">
+                                  ★ {s.name}
+                                </option>
+                              ))}
+                            </optgroup>
+                          )}
+                          <optgroup label="Built-in Strategies" className="bg-[#0D0A18]">
+                            {builtinStrats.map((s) => (
+                              <option key={s.name} value={s.name} className="bg-[#0D0A18]">
+                                {s.name}
+                              </option>
+                            ))}
+                          </optgroup>
+                        </>
+                      );
+                    })()}
                   </select>
                 </div>
               </div>
+
+              {/* Saved Custom Strategies Quick-Select Shelf */}
+              {(() => {
+                const customStrats = (config?.strategies ?? []).filter(
+                  (s) => s.source !== "builtin"
+                );
+                if (customStrats.length === 0) return null;
+                return (
+                  <div className="rounded-2xl border border-violet-300/20 bg-violet-500/[0.06] p-3">
+                    <div className="mb-2 flex items-center justify-between font-mono text-[10px] text-violet-200 uppercase">
+                      <span>My Saved Strategies</span>
+                      <span className="rounded-full bg-violet-400/20 px-2 py-0.5 text-[9px]">
+                        {customStrats.length} Stored
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {customStrats.map((s) => {
+                        const active = strategyName === s.name;
+                        return (
+                          <button
+                            key={s.name}
+                            type="button"
+                            title={s.description || s.name}
+                            onClick={() => setStrategyName(s.name)}
+                            className={`rounded-full border px-2.5 py-1 font-mono text-[10px] font-medium transition ${
+                              active
+                                ? "border-emerald-300/60 bg-emerald-400/20 text-emerald-100 shadow-[0_0_12px_rgba(52,211,153,0.28)]"
+                                : "border-white/12 bg-black/40 text-zinc-300 hover:border-violet-300/45 hover:text-white"
+                            }`}
+                          >
+                            ★ {s.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           </div>
 

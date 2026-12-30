@@ -167,3 +167,60 @@ class NeonRunStore:
         except Exception as exc:
             logger.warning("Failed to list runs from Neon Postgres: %s", exc)
             return []
+
+    def save_strategy(
+        self,
+        name: str,
+        spec_dict: dict[str, Any],
+        python_code: str,
+    ) -> None:
+        """Persist a verified custom strategy into Neon Postgres so it survives cloud restarts."""
+        if not self._enabled:
+            return
+        try:
+            with self._connect() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        INSERT INTO quantbench_strategies (name, spec_json, python_code)
+                        VALUES (%s, %s::jsonb, %s)
+                        ON CONFLICT (name) DO UPDATE SET
+                            spec_json = EXCLUDED.spec_json,
+                            python_code = EXCLUDED.python_code,
+                            created_at_utc = NOW();
+                        """,
+                        (name, json.dumps(spec_dict, default=str), python_code),
+                    )
+                conn.commit()
+        except Exception as exc:
+            logger.warning("Failed to persist strategy '%s' to Neon Postgres: %s", name, exc)
+
+    def list_strategies(self) -> list[dict[str, Any]]:
+        """Load persisted custom strategies from Neon Postgres."""
+        if not self._enabled:
+            return []
+        try:
+            with self._connect() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        SELECT name, spec_json, python_code
+                        FROM quantbench_strategies
+                        ORDER BY created_at_utc DESC;
+                        """
+                    )
+                    rows = cur.fetchall()
+            out: list[dict[str, Any]] = []
+            for row in rows:
+                spec_val = row[1] if isinstance(row[1], dict) else json.loads(row[1] or "{}")
+                out.append(
+                    {
+                        "name": str(row[0]),
+                        "spec": spec_val,
+                        "python_code": str(row[2]),
+                    }
+                )
+            return out
+        except Exception as exc:
+            logger.warning("Failed to list strategies from Neon Postgres: %s", exc)
+            return []

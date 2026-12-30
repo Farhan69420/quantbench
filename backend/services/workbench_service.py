@@ -187,6 +187,28 @@ class WorkbenchService:
         self.client = client or MassiveClient()
         self.generated_dir = generated_dir
         self.neon = NeonRunStore(get_settings().database_url)
+        self.hydrate_strategies_from_neon()
+
+    def hydrate_strategies_from_neon(self) -> None:
+        """Restore persisted custom strategies from Neon Postgres onto local generated/ directory."""
+        if not self.neon.connected:
+            return
+        from backend.strategies.registry import GENERATED_DIR
+
+        target_dir = self.generated_dir or GENERATED_DIR
+        target_dir.mkdir(parents=True, exist_ok=True)
+        for item in self.neon.list_strategies():
+            name = item.get("name")
+            code = item.get("python_code")
+            spec = item.get("spec")
+            if not name or not code:
+                continue
+            py_path = target_dir / f"{name}.py"
+            spec_path = target_dir / f"{name}.spec.json"
+            if not py_path.exists():
+                py_path.write_text(str(code), encoding="utf-8")
+            if not spec_path.exists() and isinstance(spec, dict):
+                spec_path.write_text(json.dumps(spec, indent=2), encoding="utf-8")
 
     def health(self, user_has_groq_key: bool = False) -> dict[str, Any]:
         settings = get_settings()
@@ -208,6 +230,7 @@ class WorkbenchService:
         }
 
     def get_config(self) -> dict[str, Any]:
+        self.hydrate_strategies_from_neon()
         symbols_cfg = load_symbols_config()
         broker_cfg = load_broker_config()
         return {

@@ -638,20 +638,24 @@ def test_generated_strategy_smoke():
             )
 
 
-SYSTEM_PROMPT = """You are a senior quantitative Python strategy engineer for QuantBench, a local CFD backtesting engine.
-Return ONLY valid JSON matching this exact top-level schema (no markdown fences, no commentary):
+SYSTEM_PROMPT = """You are a senior quantitative Python strategy engineer for QuantBench, a CFD backtesting engine.
+Return ONLY two fenced code blocks — first a ```json block for the strategy spec, then a ```python block for the complete Python module (no extra prose before or after):
+
+```json
 {
-  "spec": {
-    "name": "snake_case_name",
-    "description": "concise description (5-400 chars)",
-    "indicators": ["indicator1", "indicator2"],
-    "entry_rules": ["rule1"],
-    "exit_rules": ["rule1"],
-    "default_params": {"param1": 14},
-    "risk_notes": "stop loss note"
-  },
-  "python_code": "complete Python module implementing a BaseStrategy subclass"
+  "name": "snake_case_name",
+  "description": "concise description (5-400 chars)",
+  "indicators": ["indicator1", "indicator2"],
+  "entry_rules": ["rule1"],
+  "exit_rules": ["rule1"],
+  "default_params": {"param1": 14},
+  "risk_notes": "stop loss note"
 }
+```
+
+```python
+# complete Python module implementing a BaseStrategy subclass
+```
 
 EXACT ENGINE CONTRACT (use ONLY these exact imports, classes, and field names):
 - Imports allowed ONLY from: math, statistics, datetime, zoneinfo, dataclasses, typing, backend.strategies.base, backend.engine.models.
@@ -663,7 +667,7 @@ EXACT ENGINE CONTRACT (use ONLY these exact imports, classes, and field names):
   `OpenPosition(position_id: str, symbol: str, side: Literal["long", "short"], lots: float, entry_time_utc: datetime, entry_bar_index: int, entry_mid: float, entry_price: float, stop_loss: float, take_profit: float | None, ...)`
 - `BaseStrategy` constructor signature: `def __init__(self, params: dict[str, Any] | None = None) -> None` (stores merged dict in `self.params`).
   Your class MUST work when instantiated with ZERO arguments: `MyStrategy()`.
-- Define exactly ONE subclass of `BaseStrategy` with class attributes `name` (exact match to `spec.name`), `description`, `default_params`, and method:
+- Define exactly ONE subclass of `BaseStrategy` with class attributes `name` (exact snake_case match to JSON `name`), `description`, `default_params`, and method:
   `def on_bar(self, index: int, bar: Bar, history: Sequence[Bar], position: OpenPosition | None, context: dict[str, Any]) -> Signal | None:`
 - Every entry `Signal(side="long", ...)` MUST have `stop_loss < bar.close` (and if `take_profit` is set, `take_profit > bar.close`).
 - Every entry `Signal(side="short", ...)` MUST have `stop_loss > bar.close` (and if `take_profit` is set, `take_profit < bar.close`).
@@ -715,7 +719,7 @@ YOUR BEHAVIOR:
 4. When choosing `"action": "build_and_test"`:
    - Fill `strategy_brief` with the finalized `symbol` (must be one of XAUUSD, GBPJPY, USDCHF, NQ, S&P, BTCUSD), `timeframe` (5m, 15m, 1h, 4h, or 1d), `lookback_days` (default 725 unless user asked for shorter), `summary`, `entry_rules`, `exit_rules`, `risk_rules`, and `ready_to_build: true`.
    - Fill `build_prompt` with a complete, unambiguous engineering specification synthesizing the ENTIRE conversation so the code generator implements every rule accurately with protective stop-losses and zero lookahead.
-   - Write a crisp `reply` explaining what you're building and testing.
+   - CRITICAL ANTI-HALLUCINATION RULE: NEVER invent, estimate, simulate, or print ANY hypothetical backtest numbers (total trades, win rate, net profit, Sharpe ratio, profit factor, or drawdown) in `reply`! You have NOT run the backtest yet. Write ONLY 1-2 crisp sentences confirming the exact strategy rules you are coding and verifying — the real SimBroker engine will append the actual backtest results right after execution.
 
 Return ONLY valid JSON matching this exact schema (no markdown fences):
 {
@@ -747,6 +751,37 @@ def _extract_json_payload(raw_text: str) -> dict[str, Any]:
     if start_idx == -1 or end_idx == -1 or end_idx <= start_idx:
         raise ValueError("Model response did not contain a JSON object.")
     return json.loads(text[start_idx : end_idx + 1])
+
+
+def _extract_strategy_draft(raw_text: str) -> tuple[StrategySpec, str]:
+    """Extract (StrategySpec, python_code) from either fenced ```json + ```python blocks or JSON."""
+    text = raw_text.strip()
+
+    # Path 1: Preferred two-block format (```json ... ``` + ```python ... ```) — immune to JSON escaping errors
+    py_match = re.search(r"```(?:python|py)\s*\n([\s\S]*?)```", text, flags=re.IGNORECASE)
+    json_match = re.search(r"```json\s*\n([\s\S]*?)```", text, flags=re.IGNORECASE)
+    if py_match and json_match:
+        python_code = py_match.group(1).strip()
+        spec_obj = json.loads(json_match.group(1).strip())
+        if isinstance(spec_obj, dict) and ("spec" in spec_obj or "strategy_spec" in spec_obj):
+            spec_obj = spec_obj.get("spec") or spec_obj.get("strategy_spec")
+        spec = StrategySpec.model_validate(spec_obj)
+        if not python_code:
+            raise ValueError("Empty python_code block in model output.")
+        return spec, python_code
+
+    # Path 2: Pure JSON object {"spec": {...}, "python_code": "..."}
+    parsed = _extract_json_payload(text)
+    raw_spec = parsed.get("spec") or parsed.get("strategy_spec") or (
+        parsed if "name" in parsed and "description" in parsed else None
+    )
+    spec = StrategySpec.model_validate(raw_spec)
+    python_code = str(parsed.get("python_code") or "").strip()
+    if not python_code and py_match:
+        python_code = py_match.group(1).strip()
+    if not python_code:
+        raise ValueError("Missing 'python_code' field in model output.")
+    return spec, python_code
 
 
 class GroqModelTracker:
@@ -994,6 +1029,7 @@ class GroqStrategyBuilder:
 
             attempted_any = True
             retried_short_429 = False
+            use_json_mode = json_mode
 
             while True:
                 try:
@@ -1001,7 +1037,7 @@ class GroqStrategyBuilder:
                         model_id=model_id,
                         messages=messages,
                         temperature=temperature,
-                        json_mode=json_mode,
+                        json_mode=use_json_mode,
                         api_key_override=api_key_override,
                     )
                 except httpx.HTTPError as exc:
@@ -1019,6 +1055,11 @@ class GroqStrategyBuilder:
                         raise GroqApiError(f"Groq returned empty content for {model_id}.")
                     fallback_triggered = model_id != requested_model
                     return content, model_id, fallback_triggered, fallback_reason
+
+                if resp.status_code == 400 and use_json_mode:
+                    # Groq's strict json_object validator fails on complex outputs; retry without it
+                    use_json_mode = False
+                    continue
 
                 if resp.status_code == 429:
                     error_text = ""
@@ -1151,7 +1192,7 @@ class GroqStrategyBuilder:
                     requested_model=requested,
                     auto_fallback=auto_fallback,
                     temperature=0.2,
-                    json_mode=True,
+                    json_mode=False,
                     api_key_override=api_key_override,
                 )
             )
@@ -1169,11 +1210,7 @@ class GroqStrategyBuilder:
             )
 
         try:
-            parsed = _extract_json_payload(raw_output)
-            spec = StrategySpec.model_validate(parsed.get("spec") or parsed.get("strategy_spec"))
-            python_code = str(parsed.get("python_code") or "").strip()
-            if not python_code:
-                raise ValueError("Missing 'python_code' field in model JSON output.")
+            spec, python_code = _extract_strategy_draft(raw_output)
         except Exception as exc:
             return DraftStrategyResponse(
                 ok=False,
@@ -1215,7 +1252,7 @@ class GroqStrategyBuilder:
                 "role": "user",
                 "content": (
                     "The generated strategy failed verification. Fix ALL issues below and return "
-                    "the corrected complete JSON with `spec` and `python_code`:\n\n"
+                    "the corrected ```json spec block and ```python module block:\n\n"
                     + "\n\n".join(failure_details)
                 ),
             },
@@ -1227,17 +1264,11 @@ class GroqStrategyBuilder:
                     requested_model=model_used,
                     auto_fallback=auto_fallback,
                     temperature=0.15,
-                    json_mode=True,
+                    json_mode=False,
                     api_key_override=api_key_override,
                 )
             )
-            repaired_parsed = _extract_json_payload(repaired_raw)
-            repaired_spec = StrategySpec.model_validate(
-                repaired_parsed.get("spec") or repaired_parsed.get("strategy_spec")
-            )
-            repaired_code = str(repaired_parsed.get("python_code") or "").strip()
-            if not repaired_code:
-                return first_res
+            repaired_spec, repaired_code = _extract_strategy_draft(repaired_raw)
             return self.validate_and_smoke_test(
                 spec=repaired_spec,
                 python_code=repaired_code,
@@ -1395,12 +1426,13 @@ class GroqStrategyBuilder:
         if draft.ok and draft.strategy_spec:
             final_reply = (
                 f"{reply}\n\nVerified `{draft.strategy_spec.name}` via AST security allowlist "
-                f"and isolated pytest smoke test."
+                f"and smoke check."
             )
         elif not draft.ok:
             final_reply = (
-                f"{reply}\n\nVerification note: {draft.error or 'Strategy failed validation.'} "
-                "You can inspect the details below or tell me how you'd like to adjust the rules."
+                f"Strategy code generation / verification did not pass: "
+                f"{draft.error or 'Strategy failed validation.'} "
+                "Your previous backtest was NOT modified. Click retry or tell me how you'd like to adjust the rules."
             )
 
         return (

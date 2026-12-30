@@ -1,0 +1,13 @@
+.git
+.venv
+.pytest_cache
+.env
+.env.*
+!.env.example
+__pycache__
+*.pyc
+*.egg-info
+web
+data/parquet
+runs
+docs

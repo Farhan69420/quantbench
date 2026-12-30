@@ -3,15 +3,16 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
-  AlertTriangle,
   ArrowRightLeft,
   ArrowUp,
   Bot,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   Clock,
   Code2,
+  Copy,
   Cpu,
   ExternalLink,
   Eye,
@@ -20,6 +21,7 @@ import {
   Layers,
   Loader2,
   Play,
+  RotateCcw,
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
@@ -48,6 +50,7 @@ import type {
   Timeframe,
 } from "@/lib/types";
 import { AnimatedSparkles } from "@/components/animate-ui/icons";
+import { QuantMarkdownText, QuantThinkingLoader } from "./QuantChatHelpers";
 
 interface StudioMessage {
   id: string;
@@ -55,6 +58,8 @@ interface StudioMessage {
   action?: "converse" | "build_and_test";
   text: string;
   timestamp: string;
+  elapsedSec?: number;
+  promptRef?: string;
   modelUsed?: string;
   fallbackTriggered?: boolean;
   fallbackReason?: string | null;
@@ -268,6 +273,7 @@ export default function GroqStrategyStudio({
   const [busyStage, setBusyStage] = useState<string>("Thinking through your rules…");
   const [registeringId, setRegisteringId] = useState<string | null>(null);
   const [expandedCodeIds, setExpandedCodeIds] = useState<Record<string, boolean>>({});
+  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
 
   const [lastModelUsed, setLastModelUsed] = useState<string>(
     defaultModel || "openai/gpt-oss-120b"
@@ -398,6 +404,7 @@ export default function GroqStrategyStudio({
     );
     setFallbackNotice(null);
     setExhaustedBanner(null);
+    const turnStartedAt = Date.now();
 
     try {
       const apiMessages = nextHistory
@@ -430,6 +437,7 @@ export default function GroqStrategyStudio({
       }
 
       const assistantMsgId = `a-${Date.now()}`;
+      const elapsedSec = Number(((Date.now() - turnStartedAt) / 1000).toFixed(1));
       setMessages((prev) => [
         ...prev,
         {
@@ -437,6 +445,8 @@ export default function GroqStrategyStudio({
           role: "assistant",
           action: res.action,
           timestamp: nowHHMM(),
+          elapsedSec,
+          promptRef: trimmed,
           modelUsed: res.model_used,
           fallbackTriggered: res.fallback_triggered,
           fallbackReason: res.fallback_reason,
@@ -824,76 +834,114 @@ export default function GroqStrategyStudio({
             )}
           </AnimatePresence>
 
-          {/* Live Agentic Conversation Thread (unfolds smoothly above the prompt input) */}
+          {/* Live Agentic Conversation Thread (Modern Antigravity / Claude / Gemini Editorial Layout) */}
           {expanded && (messages.length > 0 || busy) && (
             <div
               ref={scrollContainerRef}
-              className="mb-4 max-h-[380px] space-y-3 overflow-y-auto border-b border-white/8 pb-4 pr-1"
+              className="mb-5 max-h-[540px] space-y-6 overflow-y-auto border-b border-white/10 pb-5 pr-2"
             >
               <AnimatePresence initial={false}>
                 {messages.map((msg) => {
                   const isUser = msg.role === "user";
                   const codeOpen = Boolean(expandedCodeIds[msg.id]);
 
+                  if (isUser) {
+                    return (
+                      <motion.div
+                        key={msg.id}
+                        initial={reducedMotion ? false : { opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 0.22 }}
+                        className="flex justify-end"
+                      >
+                        <div className="max-w-[82%] rounded-[24px] rounded-br-md border border-violet-300/25 bg-gradient-to-br from-orange-500/18 via-violet-500/20 to-sky-500/18 px-5 py-3.5 text-zinc-50 shadow-[0_8px_30px_rgba(0,0,0,0.22)] backdrop-blur-md">
+                          <div className="mb-1 flex items-center justify-end gap-2 font-mono text-[10.5px] text-zinc-400">
+                            <span className="font-semibold text-orange-200">You</span>
+                            <span>&bull;</span>
+                            <span>{msg.timestamp}</span>
+                          </div>
+                          <div className="whitespace-pre-wrap break-words text-[15px] leading-[1.65] text-white sm:text-[16px]">
+                            {msg.text}
+                          </div>
+                        </div>
+                      </motion.div>
+                    );
+                  }
+
                   return (
                     <motion.div
                       key={msg.id}
-                      initial={reducedMotion ? false : { opacity: 0, y: 8 }}
+                      initial={reducedMotion ? false : { opacity: 0, y: 10 }}
                       animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.22 }}
-                      className={`flex flex-col ${isUser ? "items-end" : "items-start"}`}
+                      transition={{ duration: 0.24 }}
+                      className="group flex items-start gap-3.5"
                     >
+                      {/* Assistant Glowing Avatar Orb */}
                       <div
-                        className={`rounded-2xl px-4 py-3 text-xs leading-relaxed ${
-                          isUser
-                            ? "max-w-[85%] rounded-br-md border border-orange-300/30 bg-gradient-to-br from-orange-500/15 via-violet-500/15 to-sky-500/15 text-zinc-50 backdrop-blur-md"
-                            : msg.error
-                            ? "w-full rounded-bl-md border border-rose-400/30 bg-rose-500/10 text-rose-100"
-                            : "w-full rounded-bl-md border border-white/10 bg-white/[0.035] text-zinc-200 backdrop-blur-md"
+                        className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl border shadow-[0_0_20px_rgba(139,92,246,0.25)] ${
+                          msg.error
+                            ? "border-rose-400/40 bg-rose-500/15 text-rose-300"
+                            : "border-violet-300/35 bg-gradient-to-br from-violet-500/28 via-indigo-500/20 to-sky-500/20 text-violet-200"
                         }`}
                       >
-                        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-zinc-500">
-                          <span className="flex flex-wrap items-center gap-1.5">
-                            {isUser ? (
-                              <span className="text-orange-200">You</span>
-                            ) : (
-                              <>
-                                <Sparkles className="h-3 w-3 text-violet-300" />
-                                <span className="text-zinc-200">QuantBench Agent</span>
-                                {msg.modelUsed && (
-                                  <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[9px] text-zinc-300">
-                                    {msg.modelUsed}
-                                  </span>
-                                )}
-                                {msg.action === "build_and_test" && (
-                                  <span className="rounded-full bg-emerald-400/15 px-2 py-0.5 text-[9px] text-emerald-200">
-                                    Build &amp; Test
-                                  </span>
-                                )}
-                                {msg.fallbackTriggered && (
-                                  <span className="rounded-full bg-violet-400/20 px-2 py-0.5 text-[9px] text-violet-200">
-                                    Auto-Fallback
-                                  </span>
-                                )}
-                              </>
+                        {msg.error ? (
+                          <ShieldAlert className="h-4 w-4" />
+                        ) : (
+                          <Sparkles className="h-4 w-4" />
+                        )}
+                      </div>
+
+                      {/* Clean Open Assistant Reply Column */}
+                      <div
+                        className={`min-w-0 flex-1 rounded-[24px] px-4 py-3.5 sm:px-5 sm:py-4 ${
+                          msg.error
+                            ? "border border-rose-400/30 bg-rose-500/10 text-rose-100"
+                            : "border border-white/8 bg-white/[0.028] text-zinc-100 backdrop-blur-md"
+                        }`}
+                      >
+                        {/* Header Row */}
+                        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[13px] font-semibold tracking-tight text-white">
+                              QuantBench Agent
+                            </span>
+                            {msg.modelUsed && (
+                              <span className="rounded-full border border-white/10 bg-white/[0.05] px-2.5 py-0.5 font-mono text-[10px] text-zinc-300">
+                                {msg.modelUsed}
+                              </span>
                             )}
-                          </span>
-                          <span>{msg.timestamp}</span>
+                            {msg.action === "build_and_test" && (
+                              <span className="rounded-full border border-emerald-300/30 bg-emerald-400/15 px-2.5 py-0.5 font-mono text-[10px] font-medium text-emerald-200">
+                                Build &amp; Test
+                              </span>
+                            )}
+                            {msg.fallbackTriggered && (
+                              <span className="rounded-full border border-violet-300/30 bg-violet-400/20 px-2.5 py-0.5 font-mono text-[10px] text-violet-200">
+                                Auto-Fallback
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-2 font-mono text-[10.5px] text-zinc-500">
+                            {msg.elapsedSec !== undefined && (
+                              <span className="text-zinc-400">{msg.elapsedSec.toFixed(1)}s</span>
+                            )}
+                            <span>{msg.timestamp}</span>
+                          </div>
                         </div>
 
-                        <div className="whitespace-pre-wrap break-words text-[13px] leading-relaxed">
-                          {msg.text}
-                        </div>
+                        {/* Rich Markdown Editorial Reply Body */}
+                        <QuantMarkdownText text={msg.text} />
 
                         {/* Interactive BYOK Fallback Action Strip inside Fallback Reply */}
                         {msg.needsApiKey && (
-                          <div className="mt-3 flex flex-wrap items-center gap-2.5 border-t border-white/10 pt-2.5 font-mono text-[11px]">
+                          <div className="mt-3.5 flex flex-wrap items-center gap-2.5 border-t border-white/10 pt-3 font-mono text-xs">
                             <button
                               type="button"
                               onClick={() => promptForApiKey()}
-                              className="inline-flex items-center gap-1.5 rounded-full bg-amber-300 px-3.5 py-1 font-semibold text-zinc-950 transition hover:bg-amber-200"
+                              className="inline-flex items-center gap-1.5 rounded-full bg-amber-300 px-4 py-1.5 font-semibold text-zinc-950 transition hover:bg-amber-200"
                             >
-                              <KeyRound className="h-3 w-3" />
+                              <KeyRound className="h-3.5 w-3.5" />
                               <span>Paste Your Groq API Key</span>
                             </button>
                             <span className="text-zinc-400">Get your own API key:</span>
@@ -910,34 +958,33 @@ export default function GroqStrategyStudio({
                         )}
 
                         {/* Live Strategy Rule Brief Card (while collaborating before/during build) */}
-                        {!isUser &&
-                          msg.strategyBrief &&
+                        {msg.strategyBrief &&
                           (msg.strategyBrief.summary ||
                             msg.strategyBrief.entry_rules.length > 0 ||
                             msg.strategyBrief.exit_rules.length > 0) && (
-                            <div className="mt-3 rounded-2xl border border-violet-300/25 bg-black/40 p-3">
+                            <div className="mt-4 rounded-2xl border border-violet-300/25 bg-black/45 p-4">
                               <div className="flex flex-wrap items-center justify-between gap-2">
-                                <span className="font-mono text-[10px] font-semibold text-violet-200 uppercase">
+                                <span className="font-mono text-[11px] font-semibold text-violet-200 uppercase">
                                   Agreed Strategy Rules
                                 </span>
-                                <span className="rounded-full border border-white/10 bg-white/[0.05] px-2 py-0.5 font-mono text-[10px] text-zinc-200">
+                                <span className="rounded-full border border-white/10 bg-white/[0.05] px-2.5 py-0.5 font-mono text-[10.5px] text-zinc-200">
                                   {msg.strategyBrief.symbol || context.symbol} &bull;{" "}
                                   {(msg.strategyBrief.timeframe || context.timeframe).toUpperCase()}{" "}
                                   &bull; {msg.strategyBrief.lookback_days || context.lookbackDays}d
                                 </span>
                               </div>
                               {msg.strategyBrief.summary && (
-                                <p className="mt-1.5 text-xs text-zinc-300">
+                                <p className="mt-2 text-[14px] leading-relaxed text-zinc-200">
                                   {msg.strategyBrief.summary}
                                 </p>
                               )}
-                              <div className="mt-2.5 grid gap-3 sm:grid-cols-3">
+                              <div className="mt-3 grid gap-3.5 sm:grid-cols-3">
                                 {msg.strategyBrief.entry_rules.length > 0 && (
                                   <div>
-                                    <div className="font-mono text-[10px] text-emerald-300 uppercase">
+                                    <div className="font-mono text-[10.5px] font-semibold text-emerald-300 uppercase">
                                       Entries
                                     </div>
-                                    <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11px] text-zinc-300">
+                                    <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[13px] leading-relaxed text-zinc-200">
                                       {msg.strategyBrief.entry_rules.map((r, i) => (
                                         <li key={i}>{r}</li>
                                       ))}
@@ -946,10 +993,10 @@ export default function GroqStrategyStudio({
                                 )}
                                 {msg.strategyBrief.exit_rules.length > 0 && (
                                   <div>
-                                    <div className="font-mono text-[10px] text-sky-300 uppercase">
+                                    <div className="font-mono text-[10.5px] font-semibold text-sky-300 uppercase">
                                       Exits
                                     </div>
-                                    <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11px] text-zinc-300">
+                                    <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[13px] leading-relaxed text-zinc-200">
                                       {msg.strategyBrief.exit_rules.map((r, i) => (
                                         <li key={i}>{r}</li>
                                       ))}
@@ -958,10 +1005,10 @@ export default function GroqStrategyStudio({
                                 )}
                                 {msg.strategyBrief.risk_rules.length > 0 && (
                                   <div>
-                                    <div className="font-mono text-[10px] text-amber-300 uppercase">
+                                    <div className="font-mono text-[10.5px] font-semibold text-amber-300 uppercase">
                                       Risk
                                     </div>
-                                    <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11px] text-zinc-300">
+                                    <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[13px] leading-relaxed text-zinc-200">
                                       {msg.strategyBrief.risk_rules.map((r, i) => (
                                         <li key={i}>{r}</li>
                                       ))}
@@ -971,7 +1018,7 @@ export default function GroqStrategyStudio({
                               </div>
 
                               {msg.action === "converse" && !msg.backtestRunId && (
-                                <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-white/8 pt-2.5">
+                                <div className="mt-3.5 flex flex-wrap items-center gap-2 border-t border-white/8 pt-3">
                                   <button
                                     type="button"
                                     disabled={busy}
@@ -980,7 +1027,7 @@ export default function GroqStrategyStudio({
                                         "These rules look great — code, smoke-test, register, and backtest this strategy now on the 2-year Massive feed."
                                       )
                                     }
-                                    className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-orange-400 via-violet-500 to-sky-400 px-3.5 py-1.5 font-mono text-[11px] font-semibold text-white shadow-[0_0_20px_rgba(139,92,246,0.4)] transition hover:brightness-110"
+                                    className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-orange-400 via-violet-500 to-sky-400 px-4 py-2 font-mono text-xs font-semibold text-white shadow-[0_0_24px_rgba(139,92,246,0.45)] transition hover:brightness-110"
                                   >
                                     <Wand2 className="h-3.5 w-3.5" />
                                     <span>Approve Rules &amp; Backtest Now</span>
@@ -992,29 +1039,29 @@ export default function GroqStrategyStudio({
 
                         {/* Auto-Backtest Telemetry Banner */}
                         {msg.backtestMetrics && msg.registeredName && (
-                          <div className="mt-3 grid grid-cols-2 gap-2 rounded-2xl border border-emerald-300/30 bg-emerald-400/10 p-3 font-mono text-[11px] sm:grid-cols-4">
+                          <div className="mt-4 grid grid-cols-2 gap-3 rounded-2xl border border-emerald-300/30 bg-emerald-400/10 p-3.5 font-mono sm:grid-cols-4">
                             <div>
-                              <div className="text-[9px] text-emerald-200/75 uppercase">Return</div>
-                              <div className="mt-0.5 font-semibold text-white tabular-nums">
+                              <div className="text-[10px] text-emerald-200/75 uppercase">Return</div>
+                              <div className="mt-0.5 text-sm font-semibold text-white tabular-nums">
                                 {msg.backtestMetrics.total_return_pct >= 0 ? "+" : ""}
                                 {msg.backtestMetrics.total_return_pct.toFixed(2)}%
                               </div>
                             </div>
                             <div>
-                              <div className="text-[9px] text-emerald-200/75 uppercase">Sharpe</div>
-                              <div className="mt-0.5 font-semibold text-white tabular-nums">
+                              <div className="text-[10px] text-emerald-200/75 uppercase">Sharpe</div>
+                              <div className="mt-0.5 text-sm font-semibold text-white tabular-nums">
                                 {msg.backtestMetrics.sharpe_ratio.toFixed(2)}
                               </div>
                             </div>
                             <div>
-                              <div className="text-[9px] text-emerald-200/75 uppercase">Max DD</div>
-                              <div className="mt-0.5 font-semibold text-white tabular-nums">
+                              <div className="text-[10px] text-emerald-200/75 uppercase">Max DD</div>
+                              <div className="mt-0.5 text-sm font-semibold text-white tabular-nums">
                                 -{Math.abs(msg.backtestMetrics.max_drawdown_pct).toFixed(2)}%
                               </div>
                             </div>
                             <div>
-                              <div className="text-[9px] text-emerald-200/75 uppercase">Trades</div>
-                              <div className="mt-0.5 font-semibold text-white tabular-nums">
+                              <div className="text-[10px] text-emerald-200/75 uppercase">Trades</div>
+                              <div className="mt-0.5 text-sm font-semibold text-white tabular-nums">
                                 {msg.backtestMetrics.trade_count} (WR{" "}
                                 {msg.backtestMetrics.win_rate_pct.toFixed(1)}%)
                               </div>
@@ -1027,11 +1074,11 @@ export default function GroqStrategyStudio({
                           (msg.draft.ast_validation ||
                             msg.draft.strategy_spec ||
                             msg.draft.python_code) && (
-                            <div className="mt-3 space-y-2.5 border-t border-white/10 pt-3">
+                            <div className="mt-4 space-y-2.5 border-t border-white/10 pt-3.5">
                               {msg.draft.ast_validation && (
-                                <div className="flex flex-wrap items-center gap-2 font-mono text-[10px]">
+                                <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
                                   <span
-                                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 ${
+                                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 ${
                                       msg.draft.ast_validation.valid
                                         ? "border-emerald-300/35 bg-emerald-400/12 text-emerald-200"
                                         : "border-rose-400/35 bg-rose-500/12 text-rose-200"
@@ -1049,7 +1096,7 @@ export default function GroqStrategyStudio({
                                   </span>
 
                                   <span
-                                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 ${
+                                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 ${
                                       msg.draft.smoke_test?.passed
                                         ? "border-emerald-300/35 bg-emerald-400/12 text-emerald-200"
                                         : "border-white/10 bg-white/[0.03] text-zinc-400"
@@ -1057,7 +1104,7 @@ export default function GroqStrategyStudio({
                                   >
                                     <CheckCircle2 className="h-3.5 w-3.5" />
                                     <span>
-                                      Pytest Smoke:{" "}
+                                      Smoke Check:{" "}
                                       {msg.draft.smoke_test
                                         ? msg.draft.smoke_test.passed
                                           ? "PASSED"
@@ -1067,9 +1114,9 @@ export default function GroqStrategyStudio({
                                   </span>
 
                                   {msg.registeredName && (
-                                    <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-300/35 bg-violet-400/15 px-2.5 py-1 text-violet-200">
+                                    <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-300/35 bg-violet-400/15 px-3 py-1 text-violet-200">
                                       <Play className="h-3 w-3" />
-                                      <span>Registered: {msg.registeredName}</span>
+                                      <span>Saved: {msg.registeredName}</span>
                                     </span>
                                   )}
                                 </div>
@@ -1085,24 +1132,24 @@ export default function GroqStrategyStudio({
                                         [msg.id]: !prev[msg.id],
                                       }))
                                     }
-                                    className="flex w-full items-center justify-between rounded-xl border border-white/10 bg-black/50 px-3 py-2 font-mono text-[11px] text-zinc-300 transition hover:border-violet-300/40"
+                                    className="flex w-full items-center justify-between rounded-xl border border-white/10 bg-black/50 px-3.5 py-2.5 font-mono text-xs text-zinc-200 transition hover:border-violet-300/40"
                                   >
-                                    <span className="inline-flex items-center gap-1.5">
-                                      <Code2 className="h-3.5 w-3.5 text-violet-300" />
+                                    <span className="inline-flex items-center gap-2">
+                                      <Code2 className="h-4 w-4 text-violet-300" />
                                       <span>
                                         Inspect Generated Python Module (
                                         {msg.draft.strategy_spec?.name || "strategy"}.py)
                                       </span>
                                     </span>
                                     {codeOpen ? (
-                                      <ChevronDown className="h-3.5 w-3.5" />
+                                      <ChevronDown className="h-4 w-4" />
                                     ) : (
-                                      <ChevronRight className="h-3.5 w-3.5" />
+                                      <ChevronRight className="h-4 w-4" />
                                     )}
                                   </button>
 
                                   {codeOpen && (
-                                    <pre className="mt-2 max-h-60 overflow-auto rounded-xl border border-white/10 bg-black/75 p-3 font-mono text-[11px] leading-relaxed text-zinc-200">
+                                    <pre className="mt-2 max-h-72 overflow-auto rounded-xl border border-white/10 bg-black/75 p-3.5 font-mono text-xs leading-relaxed text-emerald-100/95">
                                       <code>{msg.draft.python_code}</code>
                                     </pre>
                                   )}
@@ -1117,7 +1164,7 @@ export default function GroqStrategyStudio({
                                     onClick={() =>
                                       void handleRegisterFromCard(msg.id, msg.draft!, true)
                                     }
-                                    className="inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-1.5 font-mono text-xs font-semibold text-zinc-950 transition hover:bg-violet-100 disabled:opacity-50"
+                                    className="inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-2 font-mono text-xs font-semibold text-zinc-950 transition hover:bg-violet-100 disabled:opacity-50"
                                   >
                                     {registeringId === msg.id ? (
                                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1132,21 +1179,58 @@ export default function GroqStrategyStudio({
                           )}
 
                         {/* Contextual Quick-Reply Chips from the Agent */}
-                        {!isUser && msg.quickReplies && msg.quickReplies.length > 0 && (
-                          <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-white/8 pt-2.5">
+                        {msg.quickReplies && msg.quickReplies.length > 0 && (
+                          <div className="mt-3.5 flex flex-wrap items-center gap-2 border-t border-white/8 pt-3">
                             {msg.quickReplies.map((chip) => (
                               <button
                                 key={chip}
                                 type="button"
                                 disabled={busy}
                                 onClick={() => void sendMessage(chip)}
-                                className="rounded-full border border-white/12 bg-white/[0.04] px-3 py-1 font-mono text-[10px] text-zinc-200 transition hover:border-violet-300/45 hover:bg-violet-500/15 hover:text-white disabled:opacity-50"
+                                className="rounded-full border border-white/12 bg-white/[0.04] px-3.5 py-1.5 text-xs text-zinc-200 transition hover:border-violet-300/45 hover:bg-violet-500/18 hover:text-white disabled:opacity-50"
                               >
                                 {chip}
                               </button>
                             ))}
                           </div>
                         )}
+
+                        {/* Claude / Antigravity-Style Subtle Reply Footer Actions (Copy & Retry) */}
+                        <div className="mt-3 flex items-center gap-2 border-t border-white/[0.06] pt-2.5 text-[11px] text-zinc-500">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard?.writeText(msg.text);
+                              setCopiedMsgId(msg.id);
+                              window.setTimeout(() => setCopiedMsgId(null), 1600);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-mono transition hover:bg-white/[0.06] hover:text-zinc-200"
+                          >
+                            {copiedMsgId === msg.id ? (
+                              <>
+                                <Check className="h-3 w-3 text-emerald-300" />
+                                <span className="text-emerald-200">Copied</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3 w-3" />
+                                <span>Copy</span>
+                              </>
+                            )}
+                          </button>
+
+                          {msg.promptRef && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void sendMessage(msg.promptRef!)}
+                              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-mono transition hover:bg-white/[0.06] hover:text-zinc-200 disabled:opacity-40"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              <span>Retry</span>
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </motion.div>
                   );
@@ -1154,18 +1238,20 @@ export default function GroqStrategyStudio({
               </AnimatePresence>
 
               {busy && (
-                <div className="inline-flex items-center gap-2.5 rounded-2xl border border-violet-300/30 bg-violet-400/12 px-4 py-2.5 font-mono text-xs text-violet-100">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-violet-300" />
-                  <span>{busyStage}</span>
-                </div>
+                <QuantThinkingLoader
+                  stageText={busyStage}
+                  symbol={context.symbol}
+                  timeframe={context.timeframe}
+                  autoBacktest={autoBacktest}
+                />
               )}
             </div>
           )}
 
-          {/* Prompt Input Surface */}
+          {/* Prompt Input Surface (Larger, Comfortable Claude/Gemini Composer) */}
           <form onSubmit={handleSubmit}>
             <textarea
-              rows={2}
+              rows={3}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
@@ -1175,7 +1261,7 @@ export default function GroqStrategyStudio({
                 }
               }}
               placeholder={`Ask a quant question or describe a ${context.symbol} strategy (e.g. "I want a London breakout with 1.5x ATR stop and 2R target")…`}
-              className="w-full resize-none bg-transparent text-sm leading-relaxed text-white placeholder:text-zinc-500 outline-none sm:text-[15px]"
+              className="w-full resize-none bg-transparent text-[15px] leading-[1.65] text-white placeholder:text-zinc-500 outline-none sm:text-[16px]"
             />
 
             {/* Bottom Toolbar Inside the Animated Border Box (NeuroPilot Style) */}

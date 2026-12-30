@@ -101,6 +101,7 @@ interface GroqStrategyStudioProps {
   }) => Promise<void> | void;
   expanded: boolean;
   onToggleExpanded: () => void;
+  externalPrompt?: { id: number; text: string } | null;
 }
 
 const DEFAULT_FALLBACK_MODELS: GroqModelStatus[] = [
@@ -173,6 +174,7 @@ export default function GroqStrategyStudio({
   onAgentBacktestComplete,
   expanded,
   onToggleExpanded,
+  externalPrompt,
 }: GroqStrategyStudioProps) {
   const reducedMotion = Boolean(useReducedMotion());
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -255,6 +257,12 @@ export default function GroqStrategyStudio({
   const [autoBacktest, setAutoBacktest] = useState<boolean>(true);
   const [showSettingsRow, setShowSettingsRow] = useState<boolean>(false);
   const [input, setInput] = useState<string>("");
+
+  useEffect(() => {
+    if (externalPrompt && externalPrompt.text) {
+      setInput(externalPrompt.text);
+    }
+  }, [externalPrompt]);
   const [busy, setBusy] = useState<boolean>(false);
   const [busyStage, setBusyStage] = useState<string>("Thinking through your rules…");
   const [registeringId, setRegisteringId] = useState<string | null>(null);

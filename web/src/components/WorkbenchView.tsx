@@ -106,6 +106,7 @@ export default function WorkbenchView() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [aiBuilderExpanded, setAiBuilderExpanded] = useState<boolean>(true);
   const [userHasGroqKey, setUserHasGroqKey] = useState<boolean>(false);
+  const [pineToAiPrompt, setPineToAiPrompt] = useState<{ id: number; text: string } | null>(null);
   const [tradeFilter, setTradeFilter] = useState<"all" | "long" | "short">("all");
 
   const jumpToSection = (section: NavSection) => {
@@ -338,6 +339,20 @@ export default function WorkbenchView() {
     await loadRunDetail(payload.runId, payload.timeframe, chartFullHistory);
   };
 
+  const handleSendPineToAi = useCallback(
+    (pineCode: string, scriptName: string) => {
+      setAiBuilderExpanded(true);
+      setActiveNav("agent");
+      setPineToAiPrompt({
+        id: Date.now(),
+        text: `Convert this Pine Script v5 strategy ("${scriptName}") into a verified Python BaseStrategy and backtest it on ${symbol} ${chartTimeframe}:\n\n\`\`\`pinescript\n${pineCode.trim()}\n\`\`\``,
+      });
+      const el = document.getElementById("ai-strategy-builder");
+      if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    },
+    [symbol, chartTimeframe]
+  );
+
   const filteredTrades = useMemo(() => {
     if (!runDetail) return [];
     if (tradeFilter === "all") return runDetail.trades;
@@ -391,12 +406,205 @@ export default function WorkbenchView() {
             onAgentBacktestComplete={handleAgentBacktestComplete}
             expanded={aiBuilderExpanded}
             onToggleExpanded={() => setAiBuilderExpanded((v) => !v)}
+            externalPrompt={pineToAiPrompt}
           />
 
-          {/* Expanded 12-Col Bento Layout giving 9/12 width to Charts + Fintech Workspace */}
+          {/* Full-Width Commanding Telemetry & Chart Canvas (Bar Replay + Indicators + Pine Editor) */}
+          {errorMsg && (
+            <div className="flex items-start gap-3 rounded-[24px] border border-rose-400/35 bg-rose-500/12 p-4 text-xs text-rose-100 backdrop-blur-xl">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-300" />
+              <div>
+                <div className="font-semibold text-rose-200">Workbench Notice</div>
+                <p className="mt-0.5">{errorMsg}</p>
+              </div>
+            </div>
+          )}
+
+          {bootLoading || detailLoading ? (
+            <div className="liquid-glass flex min-h-[580px] flex-col items-center justify-center rounded-[28px] text-zinc-400">
+              <Loader2 className="h-7 w-7 animate-spin text-violet-300" />
+              <p className="mt-3 font-mono text-xs">Loading Parquet bars &amp; telemetry…</p>
+            </div>
+          ) : !runDetail ? (
+            <div className="liquid-glass flex min-h-[460px] flex-col items-center justify-center rounded-[28px] p-8 text-center">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-violet-300/30 bg-violet-400/15 text-violet-200">
+                <Activity className="h-6 w-6" />
+              </div>
+              <h2 className="mt-4 text-lg font-semibold text-white">
+                Ready for your first live CFD replay
+              </h2>
+              <p className="mt-2 max-w-md text-sm text-zinc-400">
+                Choose your CFD leverage, timeframe (5m–1D), and risk parameters below, then
+                run a live backtest across your 2-year Massive Parquet dataset.
+              </p>
+              <button
+                type="button"
+                onClick={() => void runBacktestWithStrategy()}
+                disabled={runningAction !== null}
+                className="mt-6 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-violet-500 to-indigo-500 px-6 py-2.5 text-sm font-semibold text-white shadow-[0_0_28px_rgba(139,92,246,0.45)] transition hover:brightness-110"
+              >
+                <Play className="h-4 w-4 fill-white" />
+                <span>
+                  Run {symbol} {timeframe.toUpperCase()} Backtest
+                </span>
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-5">
+              {/* Commanding Full-Width 640px Chart + Bar Replay + EMA/VWAP/BB + Drawing Tools + Pine Editor */}
+              <WorkbenchCharts
+                symbol={runDetail.metadata.symbol}
+                timeframe={chartTimeframe}
+                onChangeTimeframe={handleChartTimeframeSwitch}
+                fullHistory={chartFullHistory}
+                onToggleFullHistory={handleToggleChartFullHistory}
+                switchingTimeframe={switchingChartTf}
+                bars={runDetail.bars}
+                barsDownsampled={runDetail.bars_downsampled}
+                originalBarCount={runDetail.original_bar_count}
+                equityCurve={runDetail.equity_curve}
+                trades={runDetail.trades}
+                dataSource={runDetail.metadata.data_source}
+                initialBalanceUsd={runDetail.metrics.initial_balance_usd}
+                riskPerTradePct={riskPerTradePct}
+                spreadBps={spreadBps}
+                onSendPineToAi={handleSendPineToAi}
+              />
+
+              {/* Hero Bento KPI Strip (Dark Translucent Colorful Liquid-Glass Cards) */}
+              <div id="workbench-kpis" className="liquid-glass rounded-[28px] p-5">
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-white/8 pb-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="break-all font-mono text-xs font-semibold text-white">
+                      {runDetail.run_id}
+                    </span>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase ${
+                        runDetail.metadata.run_type === "walk_forward"
+                          ? "bg-violet-300 text-zinc-950"
+                          : "bg-white/10 text-zinc-200"
+                      }`}
+                    >
+                      {runDetail.metadata.run_type === "walk_forward"
+                        ? "Walk-Forward OOS"
+                        : "Backtest"}
+                    </span>
+                    <span
+                      className={`rounded-full border px-2.5 py-0.5 font-mono text-[10px] uppercase ${
+                        runDetail.metadata.data_source.startsWith("massive_")
+                          ? "border-emerald-300/35 bg-emerald-400/12 text-emerald-200"
+                          : "border-amber-300/30 bg-amber-300/10 text-amber-200"
+                      }`}
+                    >
+                      {runDetail.metadata.data_source}
+                    </span>
+                    <span className="rounded-full border border-violet-300/25 bg-violet-400/12 px-2.5 py-0.5 font-mono text-[10px] text-violet-200">
+                      1:{runDetail.metrics.leverage_used ?? leverage} Leverage
+                    </span>
+                  </div>
+                  <div className="font-mono text-[11px] text-zinc-500">
+                    Peak Margin {(runDetail.metrics.peak_margin_used_pct ?? 0).toFixed(1)}% &bull;
+                    SHA {runDetail.metadata.git_sha}
+                  </div>
+                </div>
+
+                <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-5">
+                  <div className="bento-lavender liquid-glass-hover rounded-[22px] p-4">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-medium text-violet-200/80">Final Equity</span>
+                      <span className="flex h-7 w-7 items-center justify-center rounded-xl border border-violet-300/30 bg-violet-400/15 text-violet-200">
+                        <AnimatedTrendingUp size={14} />
+                      </span>
+                    </div>
+                    <div className="mt-2 text-2xl font-semibold tracking-tight text-white tabular-nums">
+                      {formatCurrency(runDetail.metrics.final_equity_usd)}
+                    </div>
+                    <div className="mt-2 flex items-center gap-1.5">
+                      <span
+                        className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums ${
+                          runDetail.metrics.total_return_pct >= 0
+                            ? "bg-emerald-400/20 text-emerald-200 border border-emerald-300/30"
+                            : "bg-rose-500/20 text-rose-200 border border-rose-400/30"
+                        }`}
+                      >
+                        <ArrowUpRight className="h-3 w-3" />
+                        {runDetail.metrics.total_return_pct >= 0 ? "+" : ""}
+                        {runDetail.metrics.total_return_pct.toFixed(2)}%
+                      </span>
+                      <span className="font-mono text-[10px] text-zinc-400">Net Return</span>
+                    </div>
+                  </div>
+
+                  <div className="bento-pearl liquid-glass-hover rounded-[22px] p-4">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-medium text-indigo-200/80">Sharpe Ratio</span>
+                      <span className="flex h-7 w-7 items-center justify-center rounded-xl border border-indigo-300/30 bg-indigo-400/15 text-indigo-200">
+                        <AnimatedActivity size={14} />
+                      </span>
+                    </div>
+                    <div className="mt-2 text-2xl font-semibold tracking-tight text-white tabular-nums">
+                      {runDetail.metrics.sharpe_ratio.toFixed(2)}
+                    </div>
+                    <p className="mt-2 text-[10px] leading-snug text-zinc-400">
+                      {runDetail.metrics.sharpe_annualization_note}
+                    </p>
+                  </div>
+
+                  <div className="bento-mint liquid-glass-hover rounded-[22px] p-4">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-medium text-emerald-200/80">Profit Factor</span>
+                      <span className="flex h-7 w-7 items-center justify-center rounded-xl border border-emerald-300/30 bg-emerald-400/15 text-emerald-200">
+                        <AnimatedAward size={14} />
+                      </span>
+                    </div>
+                    <div className="mt-2 text-2xl font-semibold tracking-tight text-white tabular-nums">
+                      {runDetail.metrics.profit_factor.toFixed(2)}
+                    </div>
+                    <div className="mt-2 inline-flex rounded-full border border-emerald-300/25 bg-emerald-400/15 px-2.5 py-0.5 font-mono text-[10px] text-emerald-200 tabular-nums">
+                      Win {runDetail.metrics.win_rate_pct.toFixed(1)}%
+                    </div>
+                  </div>
+
+                  <div className="bento-peach liquid-glass-hover rounded-[22px] p-4">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-medium text-rose-200/80">Max Drawdown</span>
+                      <span className="flex h-7 w-7 items-center justify-center rounded-xl border border-rose-300/30 bg-rose-400/15 text-rose-200">
+                        <AnimatedShield size={14} />
+                      </span>
+                    </div>
+                    <div className="mt-2 text-2xl font-semibold tracking-tight text-rose-300 tabular-nums">
+                      -{runDetail.metrics.max_drawdown_pct.toFixed(2)}%
+                    </div>
+                    <div className="mt-2 font-mono text-[10px] text-rose-200/65">
+                      Daily Max -{(runDetail.metrics.max_daily_loss_pct_observed ?? 0).toFixed(2)}%
+                      &bull; Lockouts {runDetail.metrics.daily_lockout_triggers}
+                    </div>
+                  </div>
+
+                  <div className="bento-sky liquid-glass-hover rounded-[22px] p-4">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-medium text-sky-200/80">Executed Trades</span>
+                      <span className="flex h-7 w-7 items-center justify-center rounded-xl border border-sky-300/30 bg-sky-400/15 text-sky-200">
+                        <AnimatedLayers size={14} />
+                      </span>
+                    </div>
+                    <div className="mt-2 text-2xl font-semibold tracking-tight text-white tabular-nums">
+                      {runDetail.metrics.trade_count}
+                    </div>
+                    <div className="mt-2 font-mono text-[10px] text-sky-200/65 tabular-nums">
+                      Spd {formatCurrency(runDetail.metrics.total_spread_cost_usd)} &bull; Comm{" "}
+                      {formatCurrency(runDetail.metrics.total_commission_usd)}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Lower 12-Col Bento Layout: Execution & Saved Runs (Left) + Prop Firm Lab & Trade Journal (Right) */}
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
             {/* Left Fintech Execution & Risk Control Rail */}
-            <aside id="workbench-execution" className="min-w-0 space-y-4 lg:col-span-3">
+            <aside id="workbench-execution" className="min-w-0 space-y-4 lg:col-span-4">
               {/* Market & Strategy Bento Card */}
               <div className="liquid-glass rounded-[28px] p-5">
                 <div className="mb-4 flex items-center justify-between">
@@ -846,195 +1054,8 @@ export default function WorkbenchView() {
           </div>
         </aside>
 
-        {/* Main Liquid Glass Fintech Canvas (Expanded Charts First + AI Agent + Prop Firm Lab + Journal) */}
-        <main className="min-w-0 space-y-5 lg:col-span-9">
-          {errorMsg && (
-            <div className="flex items-start gap-3 rounded-[24px] border border-rose-400/35 bg-rose-500/12 p-4 text-xs text-rose-100 backdrop-blur-xl">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-300" />
-              <div>
-                <div className="font-semibold text-rose-200">Workbench Notice</div>
-                <p className="mt-0.5">{errorMsg}</p>
-              </div>
-            </div>
-          )}
-
-          {bootLoading || detailLoading ? (
-            <div className="liquid-glass flex min-h-[520px] flex-col items-center justify-center rounded-[28px] text-zinc-400">
-              <Loader2 className="h-7 w-7 animate-spin text-violet-300" />
-              <p className="mt-3 font-mono text-xs">Loading Parquet bars &amp; telemetry…</p>
-            </div>
-          ) : !runDetail ? (
-            <div className="liquid-glass flex min-h-[420px] flex-col items-center justify-center rounded-[28px] p-8 text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-violet-300/30 bg-violet-400/15 text-violet-200">
-                <Activity className="h-6 w-6" />
-              </div>
-              <h2 className="mt-4 text-lg font-semibold text-white">
-                Ready for your first live CFD replay
-              </h2>
-              <p className="mt-2 max-w-md text-sm text-zinc-400">
-                Choose your CFD leverage, timeframe (5m–1D), and risk parameters on the left, then
-                run a live backtest across your 2-year Massive Parquet dataset.
-              </p>
-              <button
-                type="button"
-                onClick={() => void runBacktestWithStrategy()}
-                disabled={runningAction !== null}
-                className="mt-6 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-violet-500 to-indigo-500 px-6 py-2.5 text-sm font-semibold text-white shadow-[0_0_28px_rgba(139,92,246,0.45)] transition hover:brightness-110"
-              >
-                <Play className="h-4 w-4 fill-white" />
-                <span>
-                  Run {symbol} {timeframe.toUpperCase()} Backtest
-                </span>
-              </button>
-            </div>
-          ) : (
-            <>
-              {/* Hero Bento KPI Strip (Dark Translucent Colorful Liquid-Glass Cards) */}
-              <div id="workbench-kpis" className="liquid-glass rounded-[28px] p-5">
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-white/8 pb-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="break-all font-mono text-xs font-semibold text-white">
-                      {runDetail.run_id}
-                    </span>
-                    <span
-                      className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase ${
-                        runDetail.metadata.run_type === "walk_forward"
-                          ? "bg-violet-300 text-zinc-950"
-                          : "bg-white/10 text-zinc-200"
-                      }`}
-                    >
-                      {runDetail.metadata.run_type === "walk_forward"
-                        ? "Walk-Forward OOS"
-                        : "Backtest"}
-                    </span>
-                    <span
-                      className={`rounded-full border px-2.5 py-0.5 font-mono text-[10px] uppercase ${
-                        runDetail.metadata.data_source.startsWith("massive_")
-                          ? "border-emerald-300/35 bg-emerald-400/12 text-emerald-200"
-                          : "border-amber-300/30 bg-amber-300/10 text-amber-200"
-                      }`}
-                    >
-                      {runDetail.metadata.data_source}
-                    </span>
-                    <span className="rounded-full border border-violet-300/25 bg-violet-400/12 px-2.5 py-0.5 font-mono text-[10px] text-violet-200">
-                      1:{runDetail.metrics.leverage_used ?? leverage} Leverage
-                    </span>
-                  </div>
-                  <div className="font-mono text-[11px] text-zinc-500">
-                    Peak Margin {(runDetail.metrics.peak_margin_used_pct ?? 0).toFixed(1)}% &bull;
-                    SHA {runDetail.metadata.git_sha}
-                  </div>
-                </div>
-
-                <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-5">
-                  <div className="bento-lavender liquid-glass-hover rounded-[22px] p-4">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-medium text-violet-200/80">Final Equity</span>
-                      <span className="flex h-7 w-7 items-center justify-center rounded-xl border border-violet-300/30 bg-violet-400/15 text-violet-200">
-                        <AnimatedTrendingUp size={14} />
-                      </span>
-                    </div>
-                    <div className="mt-2 text-2xl font-semibold tracking-tight text-white tabular-nums">
-                      {formatCurrency(runDetail.metrics.final_equity_usd)}
-                    </div>
-                    <div className="mt-2 flex items-center gap-1.5">
-                      <span
-                        className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums ${
-                          runDetail.metrics.total_return_pct >= 0
-                            ? "bg-emerald-400/20 text-emerald-200 border border-emerald-300/30"
-                            : "bg-rose-500/20 text-rose-200 border border-rose-400/30"
-                        }`}
-                      >
-                        <ArrowUpRight className="h-3 w-3" />
-                        {runDetail.metrics.total_return_pct >= 0 ? "+" : ""}
-                        {runDetail.metrics.total_return_pct.toFixed(2)}%
-                      </span>
-                      <span className="font-mono text-[10px] text-zinc-400">Net Return</span>
-                    </div>
-                  </div>
-
-                  <div className="bento-pearl liquid-glass-hover rounded-[22px] p-4">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-medium text-indigo-200/80">Sharpe Ratio</span>
-                      <span className="flex h-7 w-7 items-center justify-center rounded-xl border border-indigo-300/30 bg-indigo-400/15 text-indigo-200">
-                        <AnimatedActivity size={14} />
-                      </span>
-                    </div>
-                    <div className="mt-2 text-2xl font-semibold tracking-tight text-white tabular-nums">
-                      {runDetail.metrics.sharpe_ratio.toFixed(2)}
-                    </div>
-                    <p className="mt-2 text-[10px] leading-snug text-zinc-400">
-                      {runDetail.metrics.sharpe_annualization_note}
-                    </p>
-                  </div>
-
-                  <div className="bento-mint liquid-glass-hover rounded-[22px] p-4">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-medium text-emerald-200/80">Profit Factor</span>
-                      <span className="flex h-7 w-7 items-center justify-center rounded-xl border border-emerald-300/30 bg-emerald-400/15 text-emerald-200">
-                        <AnimatedAward size={14} />
-                      </span>
-                    </div>
-                    <div className="mt-2 text-2xl font-semibold tracking-tight text-white tabular-nums">
-                      {runDetail.metrics.profit_factor.toFixed(2)}
-                    </div>
-                    <div className="mt-2 inline-flex rounded-full border border-emerald-300/25 bg-emerald-400/15 px-2.5 py-0.5 font-mono text-[10px] text-emerald-200 tabular-nums">
-                      Win {runDetail.metrics.win_rate_pct.toFixed(1)}%
-                    </div>
-                  </div>
-
-                  <div className="bento-peach liquid-glass-hover rounded-[22px] p-4">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-medium text-rose-200/80">Max Drawdown</span>
-                      <span className="flex h-7 w-7 items-center justify-center rounded-xl border border-rose-300/30 bg-rose-400/15 text-rose-200">
-                        <AnimatedShield size={14} />
-                      </span>
-                    </div>
-                    <div className="mt-2 text-2xl font-semibold tracking-tight text-rose-300 tabular-nums">
-                      -{runDetail.metrics.max_drawdown_pct.toFixed(2)}%
-                    </div>
-                    <div className="mt-2 font-mono text-[10px] text-rose-200/65">
-                      Daily Max -{(runDetail.metrics.max_daily_loss_pct_observed ?? 0).toFixed(2)}%
-                      &bull; Lockouts {runDetail.metrics.daily_lockout_triggers}
-                    </div>
-                  </div>
-
-                  <div className="bento-sky liquid-glass-hover rounded-[22px] p-4">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-medium text-sky-200/80">Executed Trades</span>
-                      <span className="flex h-7 w-7 items-center justify-center rounded-xl border border-sky-300/30 bg-sky-400/15 text-sky-200">
-                        <AnimatedLayers size={14} />
-                      </span>
-                    </div>
-                    <div className="mt-2 text-2xl font-semibold tracking-tight text-white tabular-nums">
-                      {runDetail.metrics.trade_count}
-                    </div>
-                    <div className="mt-2 font-mono text-[10px] text-sky-200/65 tabular-nums">
-                      Spd {formatCurrency(runDetail.metrics.total_spread_cost_usd)} &bull; Comm{" "}
-                      {formatCurrency(runDetail.metrics.total_commission_usd)}
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Commanding 520px Full-Width Chart with Interactive 5m / 15m / 1H / 4H / 1D Switcher */}
-              <WorkbenchCharts
-                symbol={runDetail.metadata.symbol}
-                timeframe={chartTimeframe}
-                onChangeTimeframe={handleChartTimeframeSwitch}
-                fullHistory={chartFullHistory}
-                onToggleFullHistory={handleToggleChartFullHistory}
-                switchingTimeframe={switchingChartTf}
-                bars={runDetail.bars}
-                barsDownsampled={runDetail.bars_downsampled}
-                originalBarCount={runDetail.original_bar_count}
-                equityCurve={runDetail.equity_curve}
-                trades={runDetail.trades}
-                dataSource={runDetail.metadata.data_source}
-              />
-            </>
-          )}
-
+        {/* Right Analytics Rail: Prop Firm Lab + Walk-Forward Folds + Trade Journal */}
+        <main className="min-w-0 space-y-5 lg:col-span-8">
           {/* Prop Firm Challenge Simulator & Pass-Probability Predictor */}
           <PropFirmChallengeCard
             runId={selectedRunId}

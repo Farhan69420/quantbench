@@ -386,3 +386,15 @@ export interface ExhaustedQuotaError {
   earliest_reset_utc: string | null;
   rate_limits?: RateLimitsSnapshot;
 }
+
+export interface ExtractedPdfPaper {
+  ok: boolean;
+  filename: string;
+  page_count: number;
+  total_chars: number;
+  extracted_chars: number;
+  truncated: boolean;
+  preview: string;
+  text: string;
+  detected_sections: string[];
+}

@@ -718,8 +718,13 @@ YOUR BEHAVIOR:
    - NEVER choose `"action": "build_and_test"` on a greeting, general question, or high-level brainstorm!
 4. When choosing `"action": "build_and_test"`:
    - Fill `strategy_brief` with the finalized `symbol` (must be one of XAUUSD, GBPJPY, USDCHF, NQ, S&P, BTCUSD), `timeframe` (5m, 15m, 1h, 4h, or 1d), `lookback_days` (default 725 unless user asked for shorter), `summary`, `entry_rules`, `exit_rules`, `risk_rules`, and `ready_to_build: true`.
-   - Fill `build_prompt` with a complete, unambiguous engineering specification synthesizing the ENTIRE conversation so the code generator implements every rule accurately with protective stop-losses and zero lookahead.
+   - Fill `build_prompt` with a complete, unambiguous engineering specification synthesizing the ENTIRE conversation (and any attached research paper / strategy PDF) so the code generator implements every rule accurately with protective stop-losses and zero lookahead.
    - CRITICAL ANTI-HALLUCINATION RULE: NEVER invent, estimate, simulate, or print ANY hypothetical backtest numbers (total trades, win rate, net profit, Sharpe ratio, profit factor, or drawdown) in `reply`! You have NOT run the backtest yet. Write ONLY 1-2 crisp sentences confirming the exact strategy rules you are coding and verifying — the real SimBroker engine will append the actual backtest results right after execution.
+5. ATTACHED STRATEGY PDF / RESEARCH PAPER MODE:
+   - If `attached_paper` is present in the workbench context (or a paper excerpt is included in the user's message), carefully scan the document for the core trading hypothesis, mathematical indicators/formulas, parameter lookbacks, entry triggers, exit triggers, and stop-loss / risk rules.
+   - Translate academic/paper notation into pure-Python, single-asset OHLCV `BaseStrategy` rules (no external datasets, no lookahead, always include a concrete protective stop-loss — defaulting to 1.5x ATR if the paper omits a hard stop).
+   - If the user asks to "scan and summarize" or uploads the PDF without explicitly saying "implement/backtest now", choose `"action": "converse"`, present a crisp structured summary of the paper's rules and populate `strategy_brief`, and offer quick replies including `"Implement & backtest paper now"`.
+   - If the user explicitly asks to "implement", "code", or "backtest" the uploaded PDF paper, choose `"action": "build_and_test"` and put every extracted formula, threshold, indicator window, entry, exit, and protective stop-loss from the paper into `build_prompt`.
 
 Return ONLY valid JSON matching this exact schema (no markdown fences):
 {
@@ -1393,25 +1398,38 @@ class GroqStrategyBuilder:
         target_tf = (brief.timeframe if brief and brief.timeframe else None) or str(
             ctx.get("timeframe") or "15m"
         )
-        effective_prompt = build_prompt or (
-            f"Build a no-lookahead CFD strategy for {target_symbol} on {target_tf} bars.\n"
-            + (f"Summary: {brief.summary}\n" if brief and brief.summary else "")
-            + (
-                f"Entry rules: {', '.join(brief.entry_rules)}\n"
-                if brief and brief.entry_rules
-                else ""
+        paper_snippet = ""
+        attached_paper = ctx.get("attached_paper")
+        if isinstance(attached_paper, dict) and attached_paper.get("text"):
+            p_name = str(attached_paper.get("filename") or "strategy.pdf")
+            p_text = str(attached_paper.get("text") or "")[:6500]
+            paper_snippet = (
+                f"\n\nReference strategy PDF ({p_name}) excerpt to implement faithfully:\n"
+                f"{p_text}\n"
             )
-            + (
-                f"Exit rules: {', '.join(brief.exit_rules)}\n"
-                if brief and brief.exit_rules
-                else ""
-            )
-            + (
-                f"Risk rules: {', '.join(brief.risk_rules)}\n"
-                if brief and brief.risk_rules
-                else ""
-            )
-            + f"Latest user request: {messages[-1].content}"
+
+        effective_prompt = (
+            (build_prompt or (
+                f"Build a no-lookahead CFD strategy for {target_symbol} on {target_tf} bars.\n"
+                + (f"Summary: {brief.summary}\n" if brief and brief.summary else "")
+                + (
+                    f"Entry rules: {', '.join(brief.entry_rules)}\n"
+                    if brief and brief.entry_rules
+                    else ""
+                )
+                + (
+                    f"Exit rules: {', '.join(brief.exit_rules)}\n"
+                    if brief and brief.exit_rules
+                    else ""
+                )
+                + (
+                    f"Risk rules: {', '.join(brief.risk_rules)}\n"
+                    if brief and brief.risk_rules
+                    else ""
+                )
+                + f"Latest user request: {messages[-1].content}"
+            ))
+            + paper_snippet
         )
 
         draft = self.draft_strategy(

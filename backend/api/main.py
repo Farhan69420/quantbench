@@ -14,6 +14,7 @@ from backend.ai.groq_builder import (
     MissingGroqApiKeyError,
     StrategySpec,
 )
+from backend.ai.pdf_parser import extract_pdf_base64
 from backend.auth.auth_service import (
     AuthError,
     AuthService,
@@ -45,6 +46,12 @@ class DraftStrategyRequest(BaseModel):
 class RegisterStrategyRequest(BaseModel):
     spec: StrategySpec
     python_code: str = Field(..., min_length=20)
+
+
+class ExtractPdfRequest(BaseModel):
+    filename: str = Field(default="strategy.pdf", max_length=255)
+    content_base64: str = Field(..., min_length=16)
+    max_chars: int = Field(default=12000, ge=1000, le=24000)
 
 
 class StrategyChatRequest(BaseModel):
@@ -222,6 +229,18 @@ def create_app(
         x_groq_api_key: str | None = Header(default=None, alias="X-Groq-Api-Key"),
     ) -> dict[str, object]:
         return builder.list_models_status(user_has_key=bool((x_groq_api_key or "").strip()))
+
+    @app.post("/api/ai/extract-pdf")
+    def extract_strategy_pdf(req: ExtractPdfRequest) -> dict[str, object]:
+        try:
+            extracted = extract_pdf_base64(
+                content_base64=req.content_base64,
+                filename=req.filename,
+                max_chars=req.max_chars,
+            )
+            return extracted.to_dict()
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/ai/draft")
     def draft_strategy(

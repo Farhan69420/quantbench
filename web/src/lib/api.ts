@@ -5,6 +5,7 @@ import type {
   AuthUser,
   DraftStrategyResponse,
   ExhaustedQuotaError,
+  ExtractedPdfPaper,
   HealthResponse,
   PropFirmConfig,
   PropFirmEvaluationResult,
@@ -373,4 +374,61 @@ export function fetchCurrentUserApi(): Promise<{ authenticated: boolean; user: A
 
 export function logoutAccountApi(): Promise<{ ok: boolean }> {
   return apiFetch<{ ok: boolean }>("/api/auth/logout", { method: "POST" });
+}
+
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === "string" ? reader.result : "";
+      const b64 = result.includes(",") ? result.split(",")[1] || "" : result;
+      resolve(b64);
+    };
+    reader.onerror = () => reject(new Error("Could not read PDF file from disk."));
+    reader.readAsDataURL(file);
+  });
+}
+
+/**
+ * Extract readable text & detected strategy sections from an uploaded PDF paper.
+ * Uses the same-origin Next.js serverless route (`/api/extract-pdf`) first for instant
+ * extraction with zero cold-start delay, falling back to FastAPI `/api/ai/extract-pdf`.
+ */
+export async function extractPdfPaperApi(file: File): Promise<ExtractedPdfPaper> {
+  try {
+    const form = new FormData();
+    form.append("file", file);
+    const localRes = await fetch("/api/extract-pdf", {
+      method: "POST",
+      body: form,
+      cache: "no-store",
+    });
+    if (localRes.ok) {
+      return (await localRes.json()) as ExtractedPdfPaper;
+    }
+    const errBody = (await localRes.json().catch(() => ({}))) as { detail?: string };
+    if (localRes.status === 400 && errBody.detail) {
+      throw new Error(errBody.detail);
+    }
+  } catch (err) {
+    if (
+      err instanceof Error &&
+      (err.message.includes("PDF") ||
+        err.message.includes("selectable text") ||
+        err.message.includes("15 MB") ||
+        err.message.includes("empty"))
+    ) {
+      throw err;
+    }
+  }
+
+  // Fallback to FastAPI backend extractor
+  const b64 = await fileToBase64(file);
+  return apiFetch<ExtractedPdfPaper>("/api/ai/extract-pdf", {
+    method: "POST",
+    body: JSON.stringify({
+      filename: file.name || "strategy.pdf",
+      content_base64: b64,
+    }),
+  });
 }

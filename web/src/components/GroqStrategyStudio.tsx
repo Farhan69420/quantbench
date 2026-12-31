@@ -16,9 +16,12 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  FileText,
+  FileUp,
   KeyRound,
   Layers,
   Loader2,
+  Paperclip,
   Play,
   RotateCcw,
   ShieldAlert,
@@ -26,6 +29,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Wand2,
+  X,
   Zap,
 } from "lucide-react";
 import {
@@ -34,6 +38,7 @@ import {
   GROQ_CONSOLE_KEYS_URL,
   agentTurnApi,
   clearStoredGroqApiKey,
+  extractPdfPaperApi,
   getStoredGroqApiKey,
   registerStrategyApi,
   runBacktestApi,
@@ -43,6 +48,7 @@ import {
 import type {
   AgentStrategyBrief,
   DraftStrategyResponse,
+  ExtractedPdfPaper,
   GroqModelStatus,
   RunDetail,
   RunMetrics,
@@ -56,6 +62,12 @@ interface StudioMessage {
   role: "user" | "assistant";
   action?: "converse" | "build_and_test";
   text: string;
+  apiContent?: string;
+  attachedPdf?: {
+    filename: string;
+    pageCount: number;
+    extractedChars: number;
+  };
   timestamp: string;
   elapsedSec?: number;
   promptRef?: string;
@@ -184,6 +196,15 @@ export default function GroqStrategyStudio({
   const reducedMotion = Boolean(useReducedMotion());
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const keyInputRef = useRef<HTMLInputElement | null>(null);
+  const pdfInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Strategy PDF / Research Paper Upload State
+  const [attachedPaper, setAttachedPaper] = useState<ExtractedPdfPaper | null>(null);
+  const [pdfSentInThread, setPdfSentInThread] = useState<boolean>(false);
+  const [pdfUploading, setPdfUploading] = useState<boolean>(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+  const [pdfPreviewOpen, setPdfPreviewOpen] = useState<boolean>(false);
+  const [isDraggingPdf, setIsDraggingPdf] = useState<boolean>(false);
 
   const modelPool = models.length > 0 ? models : DEFAULT_FALLBACK_MODELS;
 
@@ -332,6 +353,45 @@ export default function GroqStrategyStudio({
     [context.symbol, context.timeframe, context.strategyName]
   );
 
+  const handlePdfFile = async (file: File | null | undefined) => {
+    if (!file) return;
+    const isPdf =
+      file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+    if (!isPdf) {
+      setPdfError("Please upload a PDF (.pdf) strategy document or research paper.");
+      return;
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      setPdfError("PDF exceeds the 15 MB upload limit.");
+      return;
+    }
+
+    setPdfUploading(true);
+    setPdfError(null);
+    setPdfPreviewOpen(false);
+    try {
+      const extracted = await extractPdfPaperApi(file);
+      setAttachedPaper(extracted);
+      setPdfSentInThread(false);
+    } catch (err) {
+      setPdfError(
+        err instanceof Error ? err.message : "Could not extract text from the uploaded PDF."
+      );
+    } finally {
+      setPdfUploading(false);
+      if (pdfInputRef.current) {
+        pdfInputRef.current.value = "";
+      }
+    }
+  };
+
+  const handleRemovePaper = () => {
+    setAttachedPaper(null);
+    setPdfSentInThread(false);
+    setPdfError(null);
+    setPdfPreviewOpen(false);
+  };
+
   const buildContextPayload = (): Record<string, unknown> => ({
     symbol: context.symbol,
     timeframe: context.timeframe,
@@ -342,6 +402,15 @@ export default function GroqStrategyStudio({
     commission_per_lot_usd: context.commissionPerLot,
     risk_per_trade_pct: context.riskPerTradePct,
     daily_lockout_pct: context.dailyLockoutPct,
+    attached_paper: attachedPaper
+      ? {
+          filename: attachedPaper.filename,
+          page_count: attachedPaper.page_count,
+          detected_sections: attachedPaper.detected_sections,
+          truncated: attachedPaper.truncated,
+          text: attachedPaper.text.slice(0, 7000),
+        }
+      : null,
     active_run_metrics: context.activeRun
       ? {
           run_type: context.activeRun.metadata.run_type,
@@ -358,8 +427,13 @@ export default function GroqStrategyStudio({
   });
 
   const sendMessage = async (promptText: string, bypassKeyCheck: boolean = false) => {
-    const trimmed = promptText.trim();
-    if (!trimmed || busy) return;
+    const rawTrimmed = promptText.trim();
+    const trimmed =
+      rawTrimmed ||
+      (attachedPaper
+        ? `Scan the attached strategy PDF (${attachedPaper.filename}) and extract its exact entry, exit, indicator, and risk rules so we can implement and backtest it on ${context.symbol} (${context.timeframe}).`
+        : "");
+    if (!trimmed || busy || pdfUploading) return;
 
     // Client-side BYOK fallback: guide user to paste their Groq key before calling the API
     if (!bypassKeyCheck && !effectiveGroqReady) {
@@ -369,6 +443,13 @@ export default function GroqStrategyStudio({
           id: `u-${Date.now()}`,
           role: "user",
           text: trimmed,
+          attachedPdf: attachedPaper
+            ? {
+                filename: attachedPaper.filename,
+                pageCount: attachedPaper.page_count,
+                extractedChars: attachedPaper.extracted_chars,
+              }
+            : undefined,
           timestamp: nowHHMM(),
         },
         {
@@ -386,18 +467,38 @@ export default function GroqStrategyStudio({
       return;
     }
 
+    const includePaperInMessage = Boolean(attachedPaper && !pdfSentInThread);
+    const apiContent =
+      includePaperInMessage && attachedPaper
+        ? `${trimmed}\n\n[Attached Strategy PDF: ${attachedPaper.filename} (${attachedPaper.page_count} pages)]\n${attachedPaper.text.slice(0, 8500)}`
+        : trimmed;
+
     const userMsg: StudioMessage = {
       id: `u-${Date.now()}`,
       role: "user",
       text: trimmed,
+      apiContent,
+      attachedPdf:
+        includePaperInMessage && attachedPaper
+          ? {
+              filename: attachedPaper.filename,
+              pageCount: attachedPaper.page_count,
+              extractedChars: attachedPaper.extracted_chars,
+            }
+          : undefined,
       timestamp: nowHHMM(),
     };
     const nextHistory = [...messages, userMsg];
     setMessages(nextHistory);
+    if (includePaperInMessage) {
+      setPdfSentInThread(true);
+    }
     setInput("");
     setBusy(true);
     setBusyStage(
-      autoBacktest
+      attachedPaper
+        ? `Scanning ${attachedPaper.filename} • extracting rules & verifying strategy…`
+        : autoBacktest
         ? "Agent reasoning • coding, verifying & backtesting if ready…"
         : "Agent reasoning through your strategy…"
     );
@@ -409,7 +510,7 @@ export default function GroqStrategyStudio({
       const apiMessages = nextHistory
         .filter((m) => !m.error)
         .slice(-14)
-        .map((m) => ({ role: m.role, content: m.text }));
+        .map((m) => ({ role: m.role, content: m.apiContent || m.text }));
 
       // Step 1: Ask the agent to converse OR generate + AST/smoke-verify Python code.
       // Splitting codegen and backtesting into two fast requests prevents cloud proxy timeouts
@@ -674,9 +775,35 @@ export default function GroqStrategyStudio({
         </div>
       </div>
 
-      {/* Animated Rotating Multi-Color Aurora Border Command Shell */}
-      <div className="aurora-command-shell">
-        <div className="aurora-command-inner p-4 sm:p-5">
+      {/* Animated Rotating Multi-Color Aurora Border Command Shell (Supports PDF Drag & Drop) */}
+      <div
+        className="aurora-command-shell"
+        onDragOver={(e) => {
+          e.preventDefault();
+          if (!isDraggingPdf) setIsDraggingPdf(true);
+        }}
+        onDragLeave={(e) => {
+          if (e.currentTarget === e.target) setIsDraggingPdf(false);
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          setIsDraggingPdf(false);
+          const dropped = e.dataTransfer.files?.[0];
+          if (dropped) void handlePdfFile(dropped);
+        }}
+      >
+        <div className="aurora-command-inner relative p-4 sm:p-5">
+          {isDraggingPdf && (
+            <div className="pointer-events-none absolute inset-2 z-20 flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-violet-300/75 bg-[#0D0A18]/90 backdrop-blur-md">
+              <FileUp className="h-8 w-8 text-violet-300" />
+              <div className="text-sm font-semibold text-white">
+                Drop strategy PDF or research paper to scan
+              </div>
+              <div className="font-mono text-[11px] text-zinc-400">
+                Up to 15 MB &bull; extracts methodology, indicators, entry/exit &amp; risk rules
+              </div>
+            </div>
+          )}
           {/* Bring Your Own Groq API Key Bar (Always accessible + highlighted fallback when chatting without a key) */}
           <AnimatePresence initial={false}>
             {(showKeyPanel || !effectiveGroqReady) && (
@@ -859,6 +986,18 @@ export default function GroqStrategyStudio({
                             <span>&bull;</span>
                             <span>{msg.timestamp}</span>
                           </div>
+                          {msg.attachedPdf && (
+                            <div className="mb-2 inline-flex items-center gap-2 rounded-xl border border-violet-300/30 bg-black/35 px-3 py-1.5 font-mono text-[11px] text-violet-100">
+                              <FileText className="h-3.5 w-3.5 shrink-0 text-violet-300" />
+                              <span className="max-w-[220px] truncate font-semibold">
+                                {msg.attachedPdf.filename}
+                              </span>
+                              <span className="text-zinc-400">
+                                {msg.attachedPdf.pageCount}{" "}
+                                {msg.attachedPdf.pageCount === 1 ? "page" : "pages"}
+                              </span>
+                            </div>
+                          )}
                           <div className="whitespace-pre-wrap break-words text-[15px] leading-[1.65] text-white sm:text-[16px]">
                             {msg.text}
                           </div>
@@ -1247,6 +1386,140 @@ export default function GroqStrategyStudio({
             </div>
           )}
 
+          {/* Hidden PDF File Input */}
+          <input
+            ref={pdfInputRef}
+            type="file"
+            accept="application/pdf,.pdf"
+            className="hidden"
+            onChange={(e) => void handlePdfFile(e.target.files?.[0])}
+          />
+
+          {/* PDF Extraction Error Banner */}
+          {pdfError && (
+            <div className="mb-3 flex items-center justify-between gap-2 rounded-2xl border border-rose-400/35 bg-rose-500/12 px-3.5 py-2 text-xs text-rose-100">
+              <div className="flex items-center gap-2">
+                <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-rose-300" />
+                <span>{pdfError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPdfError(null)}
+                aria-label="Dismiss PDF error"
+                className="text-rose-200 hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* Scanning PDF Indicator */}
+          {pdfUploading && (
+            <div className="mb-3 flex items-center gap-2.5 rounded-2xl border border-violet-300/30 bg-violet-500/12 px-3.5 py-2.5 font-mono text-xs text-violet-100">
+              <Loader2 className="h-4 w-4 animate-spin text-violet-300" />
+              <span>Scanning PDF &amp; extracting strategy rules, formulas, and sections…</span>
+            </div>
+          )}
+
+          {/* Attached Strategy PDF / Paper Card */}
+          {attachedPaper && !pdfUploading && (
+            <div
+              data-testid="attached-pdf-card"
+              className="mb-3.5 rounded-2xl border border-violet-300/30 bg-white/[0.045] p-3.5 backdrop-blur-md"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-violet-300/35 bg-violet-500/20 text-violet-200">
+                    <FileText className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="truncate text-xs font-semibold text-white">
+                        {attachedPaper.filename}
+                      </span>
+                      <span className="rounded-full border border-white/12 bg-white/[0.05] px-2 py-0.5 font-mono text-[10px] text-zinc-300">
+                        {attachedPaper.page_count}{" "}
+                        {attachedPaper.page_count === 1 ? "page" : "pages"} &bull;{" "}
+                        {Math.round(attachedPaper.extracted_chars / 1000 * 10) / 10}k chars
+                      </span>
+                      {attachedPaper.truncated && (
+                        <span className="rounded-full border border-sky-300/30 bg-sky-400/12 px-2 py-0.5 font-mono text-[10px] text-sky-200">
+                          Key strategy pages prioritized
+                        </span>
+                      )}
+                    </div>
+                    {attachedPaper.detected_sections.length > 0 && (
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[10px] text-emerald-200/85">
+                        {attachedPaper.detected_sections.slice(0, 5).map((sec) => (
+                          <span
+                            key={sec}
+                            className="rounded-md bg-emerald-400/10 px-1.5 py-0.5"
+                          >
+                            {sec}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setPdfPreviewOpen((v) => !v)}
+                    className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 font-mono text-[10.5px] text-zinc-300 transition hover:bg-white/[0.09] hover:text-white"
+                  >
+                    {pdfPreviewOpen ? "Hide preview" : "Preview"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRemovePaper}
+                    aria-label="Remove attached PDF"
+                    className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-zinc-400 transition hover:border-rose-400/40 hover:bg-rose-500/15 hover:text-rose-200"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              {pdfPreviewOpen && (
+                <div className="mt-2.5 max-h-36 overflow-y-auto rounded-xl border border-white/10 bg-black/45 p-2.5 font-mono text-[11px] leading-relaxed text-zinc-300 whitespace-pre-wrap">
+                  {attachedPaper.text.slice(0, 2200)}
+                  {attachedPaper.text.length > 2200 ? "\n…" : ""}
+                </div>
+              )}
+
+              <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-white/[0.07] pt-2.5">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    void sendMessage(
+                      `Scan the attached strategy PDF (${attachedPaper.filename}) and extract its exact trading hypothesis, indicators/formulas, entry rules, exit rules, and risk parameters for ${context.symbol} (${context.timeframe}). Summarize the rules cleanly before coding.`
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-violet-300/35 bg-violet-500/18 px-3 py-1.5 font-mono text-[11px] font-medium text-violet-100 transition hover:bg-violet-500/30 disabled:opacity-45"
+                >
+                  <Sparkles className="h-3 w-3" />
+                  <span>Scan &amp; Summarize Rules</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    void sendMessage(
+                      `Read the attached strategy paper (${attachedPaper.filename}) and immediately implement, AST/smoke-verify, register, and backtest its core trading strategy on ${context.symbol} (${context.timeframe}) with protective ATR stop-loss and zero lookahead.`
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-500 via-indigo-500 to-sky-500 px-3 py-1.5 font-mono text-[11px] font-semibold text-white shadow-[0_0_20px_rgba(139,92,246,0.35)] transition hover:brightness-110 disabled:opacity-45"
+                >
+                  <Wand2 className="h-3 w-3" />
+                  <span>Implement &amp; Backtest Paper</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Prompt Input Surface (Larger, Comfortable Claude/Gemini Composer) */}
           <form onSubmit={handleSubmit}>
             <textarea
@@ -1259,7 +1532,11 @@ export default function GroqStrategyStudio({
                   void sendMessage(input);
                 }
               }}
-              placeholder={`Ask a quant question or describe a ${context.symbol} strategy (e.g. "I want a London breakout with 1.5x ATR stop and 2R target")…`}
+              placeholder={
+                attachedPaper
+                  ? `Tell the agent how to implement "${attachedPaper.filename}" on ${context.symbol} (${context.timeframe}), or press Enter to scan it…`
+                  : `Ask a quant question, describe a ${context.symbol} strategy, or drop/upload a strategy PDF paper…`
+              }
               className="w-full resize-none bg-transparent text-[15px] leading-[1.65] text-white placeholder:text-zinc-500 outline-none sm:text-[16px]"
             />
 
@@ -1267,6 +1544,27 @@ export default function GroqStrategyStudio({
             <div className="mt-3 flex items-center justify-between gap-2 border-t border-white/[0.07] pt-3">
               {/* Left Minimal Interactive Controls */}
               <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                {/* Upload Strategy PDF / Research Paper Button */}
+                <button
+                  type="button"
+                  disabled={pdfUploading || busy}
+                  onClick={() => pdfInputRef.current?.click()}
+                  title="Upload a trading strategy PDF or research paper for the AI agent to scan & implement"
+                  data-testid="upload-pdf-btn"
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium transition disabled:opacity-45 ${
+                    attachedPaper
+                      ? "bg-violet-500/22 text-violet-100 hover:bg-violet-500/32"
+                      : "bg-white/[0.05] text-zinc-200 hover:bg-white/[0.1] hover:text-white"
+                  }`}
+                >
+                  {pdfUploading ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-violet-300" />
+                  ) : (
+                    <Paperclip className="h-3.5 w-3.5 text-violet-300" />
+                  )}
+                  <span>{attachedPaper ? "PDF Attached" : "Upload PDF"}</span>
+                </button>
+
                 {/* Sleek Model Selector */}
                 <div className="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-2.5 py-1.5 text-xs font-medium text-zinc-100 transition hover:bg-white/[0.09]">
                   <Cpu className="h-3.5 w-3.5 shrink-0 text-violet-300" />
@@ -1383,6 +1681,7 @@ export default function GroqStrategyStudio({
                       onClick={() => {
                         setMessages([]);
                         setFallbackNotice(null);
+                        setPdfSentInThread(false);
                       }}
                       title="New conversation"
                       aria-label="Reset conversation"
@@ -1403,7 +1702,7 @@ export default function GroqStrategyStudio({
 
                 <button
                   type="submit"
-                  disabled={busy || !input.trim()}
+                  disabled={busy || pdfUploading || (!input.trim() && !attachedPaper)}
                   aria-label="Send message to Strategy Agent"
                   className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-zinc-950 shadow-[0_0_24px_rgba(255,255,255,0.25)] transition hover:scale-105 hover:bg-violet-100 disabled:bg-white/15 disabled:text-zinc-500 disabled:shadow-none"
                 >
@@ -1421,6 +1720,15 @@ export default function GroqStrategyStudio({
 
       {/* Centered Suggestion Pills Below the Glowing Hero Box + Always-Visible Get Key Link */}
       <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+        <button
+          type="button"
+          disabled={busy || pdfUploading}
+          onClick={() => pdfInputRef.current?.click()}
+          className="inline-flex items-center gap-1.5 rounded-full border border-violet-300/35 bg-violet-500/14 px-3.5 py-1.5 font-mono text-[11px] font-medium text-violet-100 backdrop-blur-md transition hover:border-violet-300/60 hover:bg-violet-500/24 hover:text-white disabled:opacity-45"
+        >
+          <FileUp className="h-3 w-3 text-violet-300" />
+          <span>Upload Strategy PDF / Paper</span>
+        </button>
         {heroPills.map((pill) => (
           <button
             key={pill.label}

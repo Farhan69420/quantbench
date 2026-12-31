@@ -19,7 +19,11 @@ const INTERACTIVE_SELECTOR =
 const BLOCK_MARKER_SELECTOR =
   'a, button, input, select, textarea, summary, details, label, [role="button"], [data-no-marker="true"]';
 
-export default function CobaltCursorOverlay() {
+export default function CobaltCursorOverlay({
+  theme = "light",
+}: {
+  theme?: "light" | "dark";
+}) {
   const ringRef = useRef<HTMLDivElement | null>(null);
   const [enabled, setEnabled] = useState(false);
   const [isFinePointer, setIsFinePointer] = useState(false);
@@ -159,18 +163,22 @@ export default function CobaltCursorOverlay() {
 
   if (!enabled) return null;
 
+  const accentColor = theme === "dark" ? "#5B82FF" : "#2447D8";
+  const ringFill = theme === "dark" ? "rgba(91, 130, 255, 0.1)" : "rgba(36, 71, 216, 0.05)";
+
   return (
     <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-50 overflow-hidden">
       {/* Eased trailing cobalt ring (fine pointers only; native cursor stays visible) */}
       {isFinePointer && (
         <div
           ref={ringRef}
-          className="fixed top-0 left-0 rounded-full border-[1.5px] border-[#2447D8] will-change-transform"
+          className="fixed top-0 left-0 rounded-full border-[1.5px] will-change-transform"
           style={{
             width: 18,
             height: 18,
             opacity: 0,
-            backgroundColor: "rgba(36, 71, 216, 0.05)",
+            borderColor: accentColor,
+            backgroundColor: ringFill,
           }}
         />
       )}
@@ -179,12 +187,13 @@ export default function CobaltCursorOverlay() {
       {ripples.map((r) => (
         <span
           key={r.id}
-          className="landing-click-ripple fixed rounded-full border-[1.5px] border-[#2447D8]"
+          className="landing-click-ripple fixed rounded-full border-[1.5px]"
           style={{
             left: r.x,
             top: r.y,
             width: 28,
             height: 28,
+            borderColor: accentColor,
           }}
         />
       ))}
@@ -201,9 +210,18 @@ export default function CobaltCursorOverlay() {
             height: 16,
           }}
         >
-          <span className="h-[1px] w-3 bg-[#2447D8]/70" />
-          <span className="absolute h-3 w-[1px] bg-[#2447D8]/70" />
-          <span className="absolute h-1.5 w-1.5 rounded-full bg-[#2447D8]" />
+          <span
+            className="h-[1px] w-3 opacity-75"
+            style={{ backgroundColor: accentColor }}
+          />
+          <span
+            className="absolute h-3 w-[1px] opacity-75"
+            style={{ backgroundColor: accentColor }}
+          />
+          <span
+            className="absolute h-1.5 w-1.5 rounded-full"
+            style={{ backgroundColor: accentColor }}
+          />
         </span>
       ))}
     </div>

@@ -1,12 +1,16 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { motion, useReducedMotion } from "framer-motion";
+import { ArrowRight, Moon, Sun } from "lucide-react";
 import LiveMarketFieldCanvas from "./landing/LiveMarketFieldCanvas";
 import CobaltCursorOverlay from "./landing/CobaltCursorOverlay";
 import HeroReplayChart from "./landing/HeroReplayChart";
 import { MonteCarloPathsCanvas, WalkForwardScrollStrip } from "./landing/TrustVisuals";
+
+const THEME_STORAGE_KEY = "quantbench_landing_theme";
+const EASE_OUT: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
 const THREE_STEPS = [
   {
@@ -120,118 +124,204 @@ const FAQS = [
 ];
 
 export default function LandingPage() {
+  const prefersReducedMotion = useReducedMotion();
+  const [theme, setTheme] = useState<"light" | "dark">("light");
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+      if (saved === "dark" || saved === "light") {
+        setTheme(saved);
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }, []);
+
+  const toggleTheme = () => {
+    setTheme((prev) => {
+      const next = prev === "light" ? "dark" : "light";
+      try {
+        window.localStorage.setItem(THEME_STORAGE_KEY, next);
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const revealInitial = prefersReducedMotion ? { opacity: 1, y: 0 } : { opacity: 0, y: 18 };
+  const revealAnimate = { opacity: 1, y: 0 };
+
   return (
-    <div className="landing-root relative min-h-screen overflow-x-clip">
-      {/* Decorative full-page live market field canvas behind content */}
-      <LiveMarketFieldCanvas />
+    <div
+      data-theme={theme}
+      className="landing-root relative min-h-screen overflow-x-clip"
+    >
+      {/* Decorative full-page live market field canvas behind content (enlarged candles) */}
+      <LiveMarketFieldCanvas theme={theme} />
 
       {/* Cobalt trailing ring, click ripples, and empty-space markers */}
-      <CobaltCursorOverlay />
+      <CobaltCursorOverlay theme={theme} />
 
-      {/* 1. Sticky Liquid-Glass Navbar (logo, section links, one solid cobalt button, no Sign In) */}
+      {/* 1. Sticky Liquid-Glass Navbar: Logo, links, Theme toggle, Sign in, Primary CTA */}
       <header className="landing-glass-nav sticky top-0 z-30">
-        <div className="mx-auto flex h-14 max-w-[1160px] items-center justify-between gap-4 px-5 sm:px-8">
+        <div className="mx-auto flex h-14 max-w-[1160px] items-center justify-between gap-3 px-4 sm:px-8">
           <Link
             href="/"
-            className="font-archivo text-[18px] font-extrabold tracking-tight text-[#14213D]"
+            className="font-archivo shrink-0 text-[18px] font-extrabold tracking-tight text-[var(--l-ink)]"
           >
             QuantBench
           </Link>
 
           <nav
             aria-label="Primary navigation"
-            className="hidden items-center gap-7 text-[14px] font-medium text-[#14213D]/78 md:flex"
+            className="hidden items-center gap-6 text-[14px] font-medium text-[var(--l-ink-80)] lg:flex"
           >
-            <a href="#how-it-works" className="transition-colors hover:text-[#2447D8]">
+            <a href="#how-it-works" className="transition-colors hover:text-[var(--l-accent)]">
               How it works
             </a>
-            <a href="#trust" className="transition-colors hover:text-[#2447D8]">
+            <a href="#trust" className="transition-colors hover:text-[var(--l-accent)]">
               Why trust it
             </a>
-            <a href="#markets" className="transition-colors hover:text-[#2447D8]">
+            <a href="#markets" className="transition-colors hover:text-[var(--l-accent)]">
               Markets
             </a>
-            <a href="#architecture" className="transition-colors hover:text-[#2447D8]">
+            <a href="#architecture" className="transition-colors hover:text-[var(--l-accent)]">
               Architecture
             </a>
-            <a href="#faq" className="transition-colors hover:text-[#2447D8]">
+            <a href="#faq" className="transition-colors hover:text-[var(--l-accent)]">
               FAQ
             </a>
           </nav>
 
-          <Link
-            href="/workbench?demo=1"
-            className="landing-btn-primary inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-[14px] font-semibold"
-          >
-            <span>Try a sample backtest</span>
-          </Link>
+          <div className="flex items-center gap-2 sm:gap-2.5">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={theme === "light" ? "Switch to dark mode" : "Switch to light mode"}
+              title={theme === "light" ? "Switch to dark mode" : "Switch to light mode"}
+              data-testid="theme-toggle"
+              className="landing-btn-secondary inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium"
+            >
+              {theme === "light" ? (
+                <>
+                  <Moon className="h-4 w-4" />
+                  <span className="hidden sm:inline">Dark</span>
+                </>
+              ) : (
+                <>
+                  <Sun className="h-4 w-4" />
+                  <span className="hidden sm:inline">Light</span>
+                </>
+              )}
+            </button>
+
+            <Link
+              href="/auth"
+              className="landing-btn-secondary inline-flex h-9 items-center rounded-lg px-3.5 text-[14px] font-medium"
+            >
+              Sign in
+            </Link>
+
+            <Link
+              href="/workbench?demo=1"
+              className="landing-btn-primary inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-[14px] font-semibold sm:px-4"
+            >
+              <span className="hidden sm:inline">Try a sample backtest</span>
+              <span className="sm:hidden">Sample</span>
+            </Link>
+          </div>
         </div>
       </header>
 
       <main className="relative z-10 mx-auto max-w-[1160px] px-5 sm:px-8">
         {/* 2 & 3. Hero + Centerpiece Replay Chart (fully visible at 1440x900) */}
         <section className="pt-6 pb-14 sm:pt-7 sm:pb-16">
-          <div className="landing-reading-veil max-w-[780px] rounded-xl px-1 py-1 sm:px-0">
-            <h1 className="font-archivo text-[32px] leading-[1.08] font-extrabold tracking-[-0.025em] text-[#14213D] sm:text-[42px] lg:text-[46px]">
+          <motion.div
+            initial={revealInitial}
+            animate={revealAnimate}
+            transition={{ duration: 0.45, ease: EASE_OUT }}
+            className="landing-reading-veil max-w-[780px] rounded-xl px-1 py-1 sm:px-0"
+          >
+            <h1 className="font-archivo text-[32px] leading-[1.08] font-extrabold tracking-[-0.025em] text-[var(--l-ink)] sm:text-[42px] lg:text-[46px]">
               Test your strategy before you risk the challenge fee.
             </h1>
-            <p className="mt-3 max-w-[660px] text-[16px] leading-[1.5] text-[#14213D]/80 sm:text-[17px]">
+            <p className="mt-3 max-w-[660px] text-[16px] leading-[1.5] text-[var(--l-ink-80)] sm:text-[17px]">
               Describe it in plain English, backtest it with costs, check it on unseen data, and see whether it breaks drawdown limits.
             </p>
             <div className="mt-5 flex flex-wrap items-center gap-5">
               <Link
                 href="/workbench?demo=1"
-                className="landing-btn-primary inline-flex items-center gap-2 rounded-lg px-5 py-2.5 text-[15px] font-semibold"
+                className="landing-btn-primary group inline-flex items-center gap-2 rounded-lg px-5 py-2.5 text-[15px] font-semibold"
               >
                 <span>Try a sample backtest</span>
-                <ArrowRight className="h-4 w-4" />
+                <ArrowRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-0.5" />
               </Link>
               <a
                 href="#how-it-works"
-                className="text-[15px] font-medium text-[#2447D8] underline decoration-[#2447D8]/35 underline-offset-4 transition-colors hover:decoration-[#2447D8]"
+                className="text-[15px] font-medium text-[var(--l-accent)] underline decoration-[var(--l-accent)]/35 underline-offset-4 transition-colors hover:decoration-[var(--l-accent)]"
               >
                 How the testing works
               </a>
             </div>
-          </div>
+          </motion.div>
 
           {/* Centerpiece Replay Chart */}
-          <div className="mt-6">
-            <HeroReplayChart />
-          </div>
+          <motion.div
+            initial={prefersReducedMotion ? { opacity: 1, y: 0 } : { opacity: 0, y: 16 }}
+            animate={revealAnimate}
+            transition={{ duration: 0.5, delay: 0.1, ease: EASE_OUT }}
+            className="mt-6"
+          >
+            <HeroReplayChart theme={theme} />
+          </motion.div>
         </section>
 
         {/* 4. Three Steps */}
         <section
           id="how-it-works"
-          className="scroll-mt-20 border-t border-[#14213D]/12 py-14 sm:py-16"
+          className="scroll-mt-20 border-t border-[var(--l-rule)] py-14 sm:py-16"
         >
-          <div className="landing-reading-veil max-w-[640px] rounded-lg">
-            <h2 className="font-archivo text-[28px] leading-[1.14] font-bold tracking-[-0.02em] text-[#14213D] sm:text-[32px]">
+          <motion.div
+            initial={revealInitial}
+            whileInView={revealAnimate}
+            viewport={{ once: true, amount: 0.25 }}
+            transition={{ duration: 0.45, ease: EASE_OUT }}
+            className="landing-reading-veil max-w-[640px] rounded-lg"
+          >
+            <h2 className="font-archivo text-[28px] leading-[1.14] font-bold tracking-[-0.02em] text-[var(--l-ink)] sm:text-[32px]">
               Three steps from idea to drawdown check
             </h2>
-            <p className="mt-2.5 text-[15px] text-[#14213D]/76">
+            <p className="mt-2.5 text-[15px] text-[var(--l-ink-80)]">
               Keep every rule explicit so you know whether the strategy failed because of the edge, the costs, or the position sizing.
             </p>
-          </div>
+          </motion.div>
 
           <div className="mt-8 grid gap-5 md:grid-cols-3">
             {THREE_STEPS.map((step, index) => (
-              <div
+              <motion.div
                 key={step.title}
                 data-no-marker="true"
-                className="landing-glass rounded-xl p-6"
+                initial={revealInitial}
+                whileInView={revealAnimate}
+                viewport={{ once: true, amount: 0.2 }}
+                transition={{ duration: 0.45, delay: index * 0.08, ease: EASE_OUT }}
+                className="landing-glass landing-card-hover group rounded-xl p-6"
               >
-                <div className="font-plex-mono text-[14px] font-semibold tabular-nums text-[#2447D8]">
-                  Step {index + 1}
+                <div className="flex items-center justify-between">
+                  <span className="font-plex-mono text-[14px] font-semibold tabular-nums text-[var(--l-accent)]">
+                    Step {index + 1}
+                  </span>
+                  <span className="h-[2px] w-6 rounded-full bg-[var(--l-accent)]/35 transition-all duration-300 group-hover:w-12 group-hover:bg-[var(--l-accent)]" />
                 </div>
-                <h3 className="font-archivo mt-2 text-[19px] leading-[1.25] font-bold text-[#14213D]">
+                <h3 className="font-archivo mt-3 text-[19px] leading-[1.25] font-bold text-[var(--l-ink)]">
                   {step.title}
                 </h3>
-                <p className="mt-2.5 text-[15px] leading-[1.58] text-[#14213D]/78">
+                <p className="mt-2.5 text-[15px] leading-[1.58] text-[var(--l-ink-80)]">
                   {step.body}
                 </p>
-              </div>
+              </motion.div>
             ))}
           </div>
         </section>
@@ -239,178 +329,255 @@ export default function LandingPage() {
         {/* 5. Why Trust It (Next-bar fills, costs, limitations + Walk-Forward + Monte Carlo) */}
         <section
           id="trust"
-          className="scroll-mt-20 border-t border-[#14213D]/12 py-14 sm:py-16"
+          className="scroll-mt-20 border-t border-[var(--l-rule)] py-14 sm:py-16"
         >
-          <div className="landing-reading-veil max-w-[680px] rounded-lg">
-            <h2 className="font-archivo text-[28px] leading-[1.14] font-bold tracking-[-0.02em] text-[#14213D] sm:text-[32px]">
+          <motion.div
+            initial={revealInitial}
+            whileInView={revealAnimate}
+            viewport={{ once: true, amount: 0.25 }}
+            transition={{ duration: 0.45, ease: EASE_OUT }}
+            className="landing-reading-veil max-w-[680px] rounded-lg"
+          >
+            <h2 className="font-archivo text-[28px] leading-[1.14] font-bold tracking-[-0.02em] text-[var(--l-ink)] sm:text-[32px]">
               Why you can inspect every fill and every limitation
             </h2>
-            <p className="mt-2.5 text-[15px] text-[#14213D]/76">
+            <p className="mt-2.5 text-[15px] text-[var(--l-ink-80)]">
               A backtest only helps if it tries to break your strategy before the market does.
             </p>
-          </div>
+          </motion.div>
 
           <div className="mt-8 grid gap-5 lg:grid-cols-3">
-            {TRUST_POINTS.map((point) => (
-              <div
+            {TRUST_POINTS.map((point, index) => (
+              <motion.div
                 key={point.title}
                 data-no-marker="true"
-                className="landing-glass-soft rounded-xl p-5"
+                initial={revealInitial}
+                whileInView={revealAnimate}
+                viewport={{ once: true, amount: 0.2 }}
+                transition={{ duration: 0.45, delay: index * 0.08, ease: EASE_OUT }}
+                className="landing-glass-soft landing-card-hover rounded-xl p-5"
               >
-                <h3 className="font-archivo text-[17px] leading-[1.25] font-bold text-[#14213D]">
+                <h3 className="font-archivo text-[17px] leading-[1.25] font-bold text-[var(--l-ink)]">
                   {point.title}
                 </h3>
-                <p className="mt-2 text-[14px] leading-[1.58] text-[#14213D]/78">
+                <p className="mt-2 text-[14px] leading-[1.58] text-[var(--l-ink-80)]">
                   {point.body}
                 </p>
-              </div>
+              </motion.div>
             ))}
           </div>
 
           <div className="mt-6 grid gap-5 lg:grid-cols-2">
-            <WalkForwardScrollStrip />
-            <MonteCarloPathsCanvas />
+            <motion.div
+              initial={revealInitial}
+              whileInView={revealAnimate}
+              viewport={{ once: true, amount: 0.15 }}
+              transition={{ duration: 0.48, ease: EASE_OUT }}
+            >
+              <WalkForwardScrollStrip theme={theme} />
+            </motion.div>
+            <motion.div
+              initial={revealInitial}
+              whileInView={revealAnimate}
+              viewport={{ once: true, amount: 0.15 }}
+              transition={{ duration: 0.48, delay: 0.1, ease: EASE_OUT }}
+            >
+              <MonteCarloPathsCanvas theme={theme} />
+            </motion.div>
           </div>
         </section>
 
         {/* 6. Markets (Six symbols; explicit QQQ/SPY proxy labels; never call cached history "live") */}
         <section
           id="markets"
-          className="scroll-mt-20 border-t border-[#14213D]/12 py-14 sm:py-16"
+          className="scroll-mt-20 border-t border-[var(--l-rule)] py-14 sm:py-16"
         >
-          <div className="landing-reading-veil max-w-[680px] rounded-lg">
-            <h2 className="font-archivo text-[28px] leading-[1.14] font-bold tracking-[-0.02em] text-[#14213D] sm:text-[32px]">
+          <motion.div
+            initial={revealInitial}
+            whileInView={revealAnimate}
+            viewport={{ once: true, amount: 0.25 }}
+            transition={{ duration: 0.45, ease: EASE_OUT }}
+            className="landing-reading-veil max-w-[680px] rounded-lg"
+          >
+            <h2 className="font-archivo text-[28px] leading-[1.14] font-bold tracking-[-0.02em] text-[var(--l-ink)] sm:text-[32px]">
               Six cached historical markets
             </h2>
-            <p className="mt-2.5 text-[15px] text-[#14213D]/76">
+            <p className="mt-2.5 text-[15px] text-[var(--l-ink-80)]">
               Normalized UTC candles from 5-minute to daily bars stored in cached historical files. Index symbols use liquid ETF proxies rather than direct futures feeds.
             </p>
-          </div>
+          </motion.div>
 
-          <div
+          <motion.div
             data-no-marker="true"
+            initial={revealInitial}
+            whileInView={revealAnimate}
+            viewport={{ once: true, amount: 0.15 }}
+            transition={{ duration: 0.48, ease: EASE_OUT }}
             className="landing-glass mt-7 overflow-hidden rounded-xl"
           >
             <div className="overflow-x-auto">
               <table className="w-full min-w-[600px] border-collapse text-left">
                 <thead>
-                  <tr className="border-b border-[#14213D]/12 text-[13px] font-semibold text-[#14213D]/68">
+                  <tr className="border-b border-[var(--l-rule)] text-[13px] font-semibold text-[var(--l-ink-70)]">
                     <th className="px-5 py-3.5">Symbol</th>
                     <th className="px-5 py-3.5">Instrument</th>
                     <th className="px-5 py-3.5">Historical data source</th>
                     <th className="px-5 py-3.5">Cost &amp; feed note</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#14213D]/10 text-[14px]">
+                <tbody className="divide-y divide-[var(--l-rule-soft)] text-[14px]">
                   {MARKETS.map((m) => (
-                    <tr key={m.symbol} className="transition-colors hover:bg-white/45">
-                      <td className="font-plex-mono px-5 py-3.5 font-semibold text-[#14213D]">
+                    <tr
+                      key={m.symbol}
+                      className="group transition-colors duration-200 hover:bg-[var(--l-row-hover)]"
+                    >
+                      <td className="font-plex-mono px-5 py-3.5 font-semibold text-[var(--l-ink)] transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-[var(--l-accent)]">
                         {m.symbol}
                       </td>
-                      <td className="px-5 py-3.5 font-medium text-[#14213D]">{m.name}</td>
-                      <td className="px-5 py-3.5 text-[#14213D]/80">{m.feed}</td>
-                      <td className="px-5 py-3.5 text-[#14213D]/70">{m.costNote}</td>
+                      <td className="px-5 py-3.5 font-medium text-[var(--l-ink)]">{m.name}</td>
+                      <td className="px-5 py-3.5 text-[var(--l-ink-80)]">{m.feed}</td>
+                      <td className="px-5 py-3.5 text-[var(--l-ink-70)]">{m.costNote}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-          </div>
+          </motion.div>
         </section>
 
         {/* 7. Architecture (Model names, AST checks, failover, CLI, MCP) */}
         <section
           id="architecture"
-          className="scroll-mt-20 border-t border-[#14213D]/12 py-14 sm:py-16"
+          className="scroll-mt-20 border-t border-[var(--l-rule)] py-14 sm:py-16"
         >
-          <div className="landing-reading-veil max-w-[680px] rounded-lg">
-            <h2 className="font-archivo text-[28px] leading-[1.14] font-bold tracking-[-0.02em] text-[#14213D] sm:text-[32px]">
+          <motion.div
+            initial={revealInitial}
+            whileInView={revealAnimate}
+            viewport={{ once: true, amount: 0.25 }}
+            transition={{ duration: 0.45, ease: EASE_OUT }}
+            className="landing-reading-veil max-w-[680px] rounded-lg"
+          >
+            <h2 className="font-archivo text-[28px] leading-[1.14] font-bold tracking-[-0.02em] text-[var(--l-ink)] sm:text-[32px]">
               Under the hood
             </h2>
-            <p className="mt-2.5 text-[15px] text-[#14213D]/76">
+            <p className="mt-2.5 text-[15px] text-[var(--l-ink-80)]">
               The same deterministic Python backtest engine powers the web workbench, the command-line runner, and MCP tool calls.
             </p>
-          </div>
+          </motion.div>
 
-          <div
+          <motion.div
             data-no-marker="true"
-            className="landing-glass mt-7 divide-y divide-[#14213D]/10 rounded-xl"
+            initial={revealInitial}
+            whileInView={revealAnimate}
+            viewport={{ once: true, amount: 0.15 }}
+            transition={{ duration: 0.48, ease: EASE_OUT }}
+            className="landing-glass mt-7 divide-y divide-[var(--l-rule-soft)] overflow-hidden rounded-xl"
           >
             {ARCHITECTURE_ITEMS.map((item) => (
               <div
                 key={item.label}
-                className="grid gap-2 px-5 py-5 sm:grid-cols-[240px_1fr] sm:gap-6 sm:px-6"
+                className="group relative grid gap-2 px-5 py-5 transition-colors duration-200 hover:bg-[var(--l-row-hover)] sm:grid-cols-[240px_1fr] sm:gap-6 sm:px-6"
               >
-                <div className="font-archivo text-[15px] font-bold text-[#14213D]">
+                <span className="absolute top-0 bottom-0 left-0 w-[3px] origin-center scale-y-0 bg-[var(--l-accent)] transition-transform duration-200 group-hover:scale-y-100" />
+                <div className="font-archivo text-[15px] font-bold text-[var(--l-ink)] transition-colors duration-200 group-hover:text-[var(--l-accent)]">
                   {item.label}
                 </div>
-                <p className="text-[14px] leading-[1.6] text-[#14213D]/80">{item.detail}</p>
+                <p className="text-[14px] leading-[1.6] text-[var(--l-ink-80)]">{item.detail}</p>
               </div>
             ))}
-          </div>
+          </motion.div>
         </section>
 
         {/* 8. FAQ and Final CTA */}
         <section
           id="faq"
-          className="scroll-mt-20 border-t border-[#14213D]/12 py-14 sm:py-16"
+          className="scroll-mt-20 border-t border-[var(--l-rule)] py-14 sm:py-16"
         >
-          <div className="landing-reading-veil max-w-[640px] rounded-lg">
-            <h2 className="font-archivo text-[28px] leading-[1.14] font-bold tracking-[-0.02em] text-[#14213D] sm:text-[32px]">
+          <motion.div
+            initial={revealInitial}
+            whileInView={revealAnimate}
+            viewport={{ once: true, amount: 0.25 }}
+            transition={{ duration: 0.45, ease: EASE_OUT }}
+            className="landing-reading-veil max-w-[640px] rounded-lg"
+          >
+            <h2 className="font-archivo text-[28px] leading-[1.14] font-bold tracking-[-0.02em] text-[var(--l-ink)] sm:text-[32px]">
               Questions before you test
             </h2>
-          </div>
+          </motion.div>
 
-          <div
-            data-no-marker="true"
-            className="landing-glass mt-7 divide-y divide-[#14213D]/10 rounded-xl"
-          >
-            {FAQS.map((item) => (
-              <div key={item.q} className="px-5 py-5 sm:px-6">
-                <h3 className="font-archivo text-[16px] font-bold text-[#14213D]">
+          <div className="mt-7 grid gap-4 md:grid-cols-2">
+            {FAQS.map((item, index) => (
+              <motion.div
+                key={item.q}
+                data-no-marker="true"
+                initial={revealInitial}
+                whileInView={revealAnimate}
+                viewport={{ once: true, amount: 0.2 }}
+                transition={{ duration: 0.42, delay: index * 0.06, ease: EASE_OUT }}
+                className="landing-glass landing-card-hover rounded-xl px-5 py-5 sm:px-6"
+              >
+                <h3 className="font-archivo text-[16px] font-bold text-[var(--l-ink)]">
                   {item.q}
                 </h3>
-                <p className="mt-2 max-w-[780px] text-[14px] leading-[1.6] text-[#14213D]/78">
+                <p className="mt-2 text-[14px] leading-[1.6] text-[var(--l-ink-80)]">
                   {item.a}
                 </p>
-              </div>
+              </motion.div>
             ))}
           </div>
 
           {/* Final CTA block */}
-          <div
+          <motion.div
             data-no-marker="true"
-            className="landing-glass mt-10 flex flex-col items-start justify-between gap-5 rounded-xl px-6 py-7 sm:flex-row sm:items-center sm:px-8"
+            initial={revealInitial}
+            whileInView={revealAnimate}
+            viewport={{ once: true, amount: 0.2 }}
+            transition={{ duration: 0.48, ease: EASE_OUT }}
+            className="landing-glass landing-card-hover mt-10 flex flex-col items-start justify-between gap-5 rounded-xl px-6 py-7 sm:flex-row sm:items-center sm:px-8"
           >
             <div className="max-w-[560px]">
-              <h2 className="font-archivo text-[22px] leading-[1.2] font-bold text-[#14213D] sm:text-[26px]">
+              <h2 className="font-archivo text-[22px] leading-[1.2] font-bold text-[var(--l-ink)] sm:text-[26px]">
                 Open a saved synthetic backtest in one click.
               </h2>
-              <p className="mt-1.5 text-[15px] text-[#14213D]/76">
+              <p className="mt-1.5 text-[15px] text-[var(--l-ink-80)]">
                 No sign-in and no API key required for the sample workbench run.
               </p>
             </div>
-            <Link
-              href="/workbench?demo=1"
-              className="landing-btn-primary inline-flex shrink-0 items-center gap-2 rounded-lg px-5 py-3 text-[15px] font-semibold"
-            >
-              <span>Try a sample backtest</span>
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-          </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <Link
+                href="/auth"
+                className="landing-btn-secondary inline-flex shrink-0 items-center rounded-lg px-4 py-3 text-[15px] font-medium"
+              >
+                Sign in
+              </Link>
+              <Link
+                href="/workbench?demo=1"
+                className="landing-btn-primary group inline-flex shrink-0 items-center gap-2 rounded-lg px-5 py-3 text-[15px] font-semibold"
+              >
+                <span>Try a sample backtest</span>
+                <ArrowRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-0.5" />
+              </Link>
+            </div>
+          </motion.div>
         </section>
       </main>
 
-      <footer className="relative z-10 border-t border-[#14213D]/12 bg-[#F7F9FC]/78 backdrop-blur-md">
-        <div className="mx-auto flex max-w-[1160px] flex-col justify-between gap-3 px-5 py-6 text-[13px] text-[#14213D]/68 sm:flex-row sm:items-center sm:px-8">
+      <footer
+        className="relative z-10 border-t border-[var(--l-rule)] backdrop-blur-md"
+        style={{ backgroundColor: "var(--l-footer-bg)" }}
+      >
+        <div className="mx-auto flex max-w-[1160px] flex-col justify-between gap-3 px-5 py-6 text-[13px] text-[var(--l-ink-70)] sm:flex-row sm:items-center sm:px-8">
           <div>
             QuantBench · Strategy testing tool only, not financial advice. No affiliation with FTMO.
           </div>
           <div className="flex items-center gap-5">
-            <Link href="/workbench?demo=1" className="text-[#2447D8] hover:underline">
+            <Link href="/auth" className="hover:text-[var(--l-ink)]">
+              Sign in
+            </Link>
+            <Link href="/workbench?demo=1" className="text-[var(--l-accent)] hover:underline">
               Sample backtest
             </Link>
-            <a href="#markets" className="hover:text-[#14213D]">
+            <a href="#markets" className="hover:text-[var(--l-ink)]">
               Data disclosures
             </a>
           </div>

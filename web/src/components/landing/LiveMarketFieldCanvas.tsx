@@ -16,8 +16,8 @@ function generateDecorativeSeries(count: number): {
 } {
   const candles: BgCandle[] = [];
   const equity: number[] = [];
-  let price = 0.54;
-  let eq = 0.58;
+  let price = 0.52;
+  let eq = 0.55;
   let seed = 133791;
 
   const nextRand = () => {
@@ -26,28 +26,44 @@ function generateDecorativeSeries(count: number): {
   };
 
   for (let i = 0; i < count; i++) {
-    const wave = Math.sin(i * 0.085) * 0.012 + Math.cos(i * 0.031) * 0.008;
-    const drift = (nextRand() - 0.492) * 0.036 + wave * 0.35;
+    const wave = Math.sin(i * 0.11) * 0.022 + Math.cos(i * 0.043) * 0.015;
+    const rawDrift = (nextRand() - 0.49) * 0.072 + wave * 0.42;
+    // Guarantee bold, legible candle bodies (never flat micro-slivers)
+    const drift =
+      Math.abs(rawDrift) < 0.016
+        ? (rawDrift >= 0 ? 1 : -1) * (0.016 + nextRand() * 0.018)
+        : rawDrift;
     const open = price;
-    const close = Math.max(0.18, Math.min(0.84, open + drift));
-    const wickUp = 0.007 + nextRand() * 0.024;
-    const wickDown = 0.007 + nextRand() * 0.024;
-    const high = Math.min(0.92, Math.max(open, close) + wickUp);
-    const low = Math.max(0.1, Math.min(open, close) - wickDown);
+    const close = Math.max(0.16, Math.min(0.84, open + drift));
+    const wickUp = 0.015 + nextRand() * 0.045;
+    const wickDown = 0.015 + nextRand() * 0.045;
+    const high = Math.min(0.94, Math.max(open, close) + wickUp);
+    const low = Math.max(0.06, Math.min(open, close) - wickDown);
     const bull = close >= open;
     candles.push({ open, high, low, close, bull });
     price = close;
 
-    const eqStep = (bull ? 0.0034 : -0.0022) + (nextRand() - 0.48) * 0.004;
-    eq = Math.max(0.24, Math.min(0.78, eq + eqStep));
+    const eqStep = (bull ? 0.0052 : -0.0034) + (nextRand() - 0.48) * 0.006;
+    eq = Math.max(0.2, Math.min(0.82, eq + eqStep));
     equity.push(eq);
   }
 
   return { candles, equity };
 }
 
-export default function LiveMarketFieldCanvas() {
+export default function LiveMarketFieldCanvas({
+  theme = "light",
+}: {
+  theme?: "light" | "dark";
+}) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const themeRef = useRef<"light" | "dark">(theme);
+  const redrawRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    themeRef.current = theme;
+    redrawRef.current?.();
+  }, [theme]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -63,7 +79,7 @@ export default function LiveMarketFieldCanvas() {
     let dpr = Math.min(window.devicePixelRatio || 1, 2);
     let isMobile = width < 768;
 
-    const series = generateDecorativeSeries(240);
+    const series = generateDecorativeSeries(220);
 
     // Eased cursor tracking
     const targetPointer = { x: -1000, y: -1000, active: false };
@@ -93,10 +109,11 @@ export default function LiveMarketFieldCanvas() {
     };
 
     const drawFrame = (dtSec: number) => {
+      const isDark = themeRef.current === "dark";
       ctx.clearRect(0, 0, width, height);
 
       if (!reducedMotion) {
-        driftOffset += dtSec * (isMobile ? 4.5 : 8.5);
+        driftOffset += dtSec * (isMobile ? 6.5 : 11.5);
         const lerp = Math.min(1, dtSec * 10);
         if (targetPointer.active) {
           if (pointer.alpha < 0.01) {
@@ -112,9 +129,9 @@ export default function LiveMarketFieldCanvas() {
         }
       }
 
-      const radius = 180;
+      const radius = 190;
       const radiusSq = radius * radius;
-      const cellSize = isMobile ? 64 : 48;
+      const cellSize = isMobile ? 68 : 52;
       const cols = Math.ceil(width / cellSize) + 1;
       const rows = Math.ceil(height / cellSize) + 1;
 
@@ -122,9 +139,11 @@ export default function LiveMarketFieldCanvas() {
       const px = pointer.x;
       const py = pointer.y;
 
-      // 1. Fine chart grid — gently bends vertices toward cursor within ~180px
+      // 1. Fine chart grid — bends gently toward cursor within ~190px
       ctx.lineWidth = 1;
-      ctx.strokeStyle = "rgba(20, 33, 61, 0.055)";
+      ctx.strokeStyle = isDark
+        ? "rgba(226, 232, 240, 0.055)"
+        : "rgba(20, 33, 61, 0.055)";
 
       const bendPoint = (x: number, y: number): [number, number] => {
         if (!hasPointer) return [x, y];
@@ -133,7 +152,7 @@ export default function LiveMarketFieldCanvas() {
         const distSq = dx * dx + dy * dy;
         if (distSq >= radiusSq || distSq < 0.001) return [x, y];
         const dist = Math.sqrt(distSq);
-        const pull = (1 - dist / radius) * (1 - dist / radius) * 11 * pointer.alpha;
+        const pull = (1 - dist / radius) * (1 - dist / radius) * 12 * pointer.alpha;
         return [x + (dx / dist) * pull, y + (dy / dist) * pull];
       };
 
@@ -181,25 +200,27 @@ export default function LiveMarketFieldCanvas() {
             if (dist < radius) {
               const strength = (1 - dist / radius) * pointer.alpha;
               const [bx, by] = bendPoint(gx, gy);
-              ctx.fillStyle = `rgba(36, 71, 216, ${(0.18 * strength).toFixed(3)})`;
+              ctx.fillStyle = isDark
+                ? `rgba(91, 130, 255, ${(0.28 * strength).toFixed(3)})`
+                : `rgba(36, 71, 216, ${(0.2 * strength).toFixed(3)})`;
               ctx.beginPath();
-              ctx.arc(bx, by, 1.3 + strength * 1.1, 0, Math.PI * 2);
+              ctx.arc(bx, by, 1.4 + strength * 1.3, 0, Math.PI * 2);
               ctx.fill();
             }
           }
         }
       }
 
-      // 2. Faint decorative drifting candlesticks
-      const candleSpacing = isMobile ? 22 : 16;
+      // 2. Larger, bold drifting decorative candlesticks
+      const candleSpacing = isMobile ? 34 : 30;
       const visibleCount = Math.ceil(width / candleSpacing) + 4;
       const totalSeries = series.candles.length;
       const shiftPx = driftOffset % (totalSeries * candleSpacing);
       const firstIndex = Math.floor(shiftPx / candleSpacing);
       const subPixel = shiftPx % candleSpacing;
 
-      const chartTop = height * 0.14;
-      const chartHeight = height * 0.72;
+      const chartTop = height * 0.08;
+      const chartHeight = height * 0.84;
 
       for (let i = 0; i < visibleCount; i++) {
         const idx = (firstIndex + i) % totalSeries;
@@ -220,32 +241,40 @@ export default function LiveMarketFieldCanvas() {
           }
         }
 
-        const scaleBoost = 1 + proximity * 0.34;
-        const bodyWidth = (isMobile ? 7 : 6) * scaleBoost;
-        const halfBody = Math.max(2, Math.abs(closeY - openY) * 0.5 * scaleBoost);
+        const scaleBoost = 1 + proximity * 0.36;
+        const bodyWidth = (isMobile ? 14 : 15) * scaleBoost;
+        const halfBody = Math.max(6, Math.abs(closeY - openY) * 0.5 * scaleBoost);
         const topY = midY - halfBody;
         const bodyH = halfBody * 2;
 
-        const baseAlpha = isMobile ? 0.085 : 0.11;
-        const alpha = Math.min(0.42, baseAlpha + proximity * 0.28);
-        const wickAlpha = Math.min(0.45, baseAlpha * 0.9 + proximity * 0.25);
+        const baseAlpha = isDark ? (isMobile ? 0.16 : 0.21) : isMobile ? 0.13 : 0.17;
+        const alpha = Math.min(isDark ? 0.62 : 0.52, baseAlpha + proximity * 0.34);
+        const wickAlpha = Math.min(isDark ? 0.65 : 0.55, baseAlpha * 1.05 + proximity * 0.3);
 
-        const color = bar.bull
-          ? `rgba(14, 138, 109, ${alpha.toFixed(3)})`
-          : `rgba(209, 56, 61, ${alpha.toFixed(3)})`;
-        const wickColor = bar.bull
-          ? `rgba(14, 138, 109, ${wickAlpha.toFixed(3)})`
-          : `rgba(209, 56, 61, ${wickAlpha.toFixed(3)})`;
+        const bullRgb = isDark ? "16, 185, 129" : "14, 138, 109";
+        const bearRgb = isDark ? "244, 63, 94" : "209, 56, 61";
 
+        const color = `rgba(${bar.bull ? bullRgb : bearRgb}, ${alpha.toFixed(3)})`;
+        const wickColor = `rgba(${bar.bull ? bullRgb : bearRgb}, ${wickAlpha.toFixed(3)})`;
+
+        // Crisp wick
         ctx.strokeStyle = wickColor;
-        ctx.lineWidth = 1 + proximity * 0.5;
+        ctx.lineWidth = 1.75 + proximity * 0.85;
         ctx.beginPath();
         ctx.moveTo(x, highY);
         ctx.lineTo(x, lowY);
         ctx.stroke();
 
+        // Larger candle body with subtle rounded corners
         ctx.fillStyle = color;
-        ctx.fillRect(x - bodyWidth * 0.5, topY, bodyWidth, bodyH);
+        const bx = x - bodyWidth * 0.5;
+        if (typeof ctx.roundRect === "function") {
+          ctx.beginPath();
+          ctx.roundRect(bx, topY, bodyWidth, bodyH, 2.5);
+          ctx.fill();
+        } else {
+          ctx.fillRect(bx, topY, bodyWidth, bodyH);
+        }
       }
 
       // 3. Slow drifting decorative equity line
@@ -258,16 +287,20 @@ export default function LiveMarketFieldCanvas() {
         if (i === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       }
-      ctx.strokeStyle = "rgba(36, 71, 216, 0.16)";
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = isDark
+        ? "rgba(91, 130, 255, 0.28)"
+        : "rgba(36, 71, 216, 0.2)";
+      ctx.lineWidth = 1.8;
       ctx.stroke();
 
       // 4. Cursor-linked crosshair + decorative axis readouts (unlabeled, purely decorative)
       if (hasPointer) {
-        const crossAlpha = (0.28 * pointer.alpha).toFixed(3);
+        const crossAlpha = (0.34 * pointer.alpha).toFixed(3);
         ctx.save();
         ctx.setLineDash([4, 4]);
-        ctx.strokeStyle = `rgba(36, 71, 216, ${crossAlpha})`;
+        ctx.strokeStyle = isDark
+          ? `rgba(91, 130, 255, ${crossAlpha})`
+          : `rgba(36, 71, 216, ${crossAlpha})`;
         ctx.lineWidth = 1;
 
         ctx.beginPath();
@@ -278,21 +311,22 @@ export default function LiveMarketFieldCanvas() {
         ctx.stroke();
         ctx.restore();
 
-        // Decorative numeric ticks near edges of crosshair (unlabeled, decorative only)
         const normY = (1 - py / Math.max(1, height)) * 100;
         const normX = (px / Math.max(1, width)) * 100;
         ctx.font = '500 13px "IBM Plex Mono", ui-monospace, monospace';
-        ctx.fillStyle = `rgba(20, 33, 61, ${(0.34 * pointer.alpha).toFixed(3)})`;
+        ctx.fillStyle = isDark
+          ? `rgba(238, 242, 250, ${(0.45 * pointer.alpha).toFixed(3)})`
+          : `rgba(20, 33, 61, ${(0.36 * pointer.alpha).toFixed(3)})`;
         ctx.textAlign = "left";
         ctx.fillText(normY.toFixed(1), Math.min(width - 48, px + 10), Math.max(18, py - 8));
         ctx.fillText(normX.toFixed(0), Math.min(width - 36, px + 10), Math.min(height - 10, py + 18));
       }
     };
 
+    redrawRef.current = () => drawFrame(0);
+
     const tick = (now: number) => {
       if (hidden || reducedMotion) return;
-      // Run full 60fps while pointer is actively interacting; pace idle/scroll ambient drift at ~30fps
-      // so frosted liquid-glass backdrop-filter layers scroll with zero GPU stutter.
       const pointerRecentlyMoved = now - lastPointerMoveAt < 350;
       const minIntervalMs = pointerRecentlyMoved ? 14 : 32;
       if (now - lastDrawTime >= minIntervalMs) {
@@ -357,6 +391,7 @@ export default function LiveMarketFieldCanvas() {
     reducedMotionQuery.addEventListener("change", onReducedMotionChange);
 
     return () => {
+      redrawRef.current = null;
       cancelAnimationFrame(rafId);
       window.removeEventListener("resize", onResize);
       window.removeEventListener("pointermove", onPointerMove);

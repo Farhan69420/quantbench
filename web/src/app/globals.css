@@ -394,21 +394,74 @@ body {
 }
 
 /* ============================================================================
-   Landing Page — Light Editorial + Frosted Liquid Glass (#F7F9FC / #14213D)
+   Landing Page — Light & Dark Editorial + Frosted Liquid Glass
    Scoped strictly to .landing-root so /workbench and /auth remain untouched.
    ============================================================================ */
 .landing-root {
-  background-color: #f7f9fc;
-  color: #14213d;
+  --l-bg: #f7f9fc;
+  --l-ink: #14213d;
+  --l-ink-80: rgba(20, 33, 61, 0.8);
+  --l-ink-70: rgba(20, 33, 61, 0.7);
+  --l-ink-65: rgba(20, 33, 61, 0.65);
+  --l-rule: rgba(20, 33, 61, 0.12);
+  --l-rule-soft: rgba(20, 33, 61, 0.08);
+  --l-accent: #2447d8;
+  --l-accent-hover: #1d3bb8;
+  --l-glass-bg: rgba(255, 255, 255, 0.76);
+  --l-glass-soft-bg: rgba(247, 249, 252, 0.78);
+  --l-glass-nav-bg: rgba(247, 249, 252, 0.84);
+  --l-glass-border: rgba(20, 33, 61, 0.11);
+  --l-glass-border-hover: rgba(36, 71, 216, 0.34);
+  --l-glass-inset-top: rgba(255, 255, 255, 0.94);
+  --l-glass-inset-bot: rgba(20, 33, 61, 0.04);
+  --l-glass-shadow: 0 12px 30px -22px rgba(20, 33, 61, 0.18);
+  --l-glass-shadow-hover: 0 22px 44px -22px rgba(20, 33, 61, 0.24), 0 0 0 1px rgba(36, 71, 216, 0.12);
+  --l-veil-bg: rgba(247, 249, 252, 0.74);
+  --l-canvas-pane: rgba(255, 255, 255, 0.56);
+  --l-footer-bg: rgba(247, 249, 252, 0.82);
+  --l-row-hover: rgba(255, 255, 255, 0.52);
+  --l-track-bg: rgba(20, 33, 61, 0.14);
+
+  background-color: var(--l-bg);
+  color: var(--l-ink);
   color-scheme: light;
   font-family: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-size: 15px;
   line-height: 1.55;
+  transition: background-color 260ms ease, color 260ms ease;
+}
+
+.landing-root[data-theme="dark"] {
+  --l-bg: #0b101b;
+  --l-ink: #eef2fa;
+  --l-ink-80: rgba(238, 242, 250, 0.82);
+  --l-ink-70: rgba(238, 242, 250, 0.72);
+  --l-ink-65: rgba(238, 242, 250, 0.65);
+  --l-rule: rgba(226, 232, 240, 0.13);
+  --l-rule-soft: rgba(226, 232, 240, 0.08);
+  --l-accent: #3b66ff;
+  --l-accent-hover: #5278ff;
+  --l-glass-bg: rgba(18, 25, 42, 0.66);
+  --l-glass-soft-bg: rgba(15, 22, 37, 0.68);
+  --l-glass-nav-bg: rgba(11, 16, 27, 0.78);
+  --l-glass-border: rgba(255, 255, 255, 0.12);
+  --l-glass-border-hover: rgba(96, 138, 255, 0.45);
+  --l-glass-inset-top: rgba(255, 255, 255, 0.18);
+  --l-glass-inset-bot: rgba(0, 0, 0, 0.25);
+  --l-glass-shadow: 0 18px 44px -22px rgba(0, 0, 0, 0.72);
+  --l-glass-shadow-hover: 0 26px 56px -20px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(96, 138, 255, 0.2);
+  --l-veil-bg: rgba(11, 16, 27, 0.68);
+  --l-canvas-pane: rgba(11, 16, 27, 0.48);
+  --l-footer-bg: rgba(11, 16, 27, 0.82);
+  --l-row-hover: rgba(255, 255, 255, 0.05);
+  --l-track-bg: rgba(255, 255, 255, 0.18);
+
+  color-scheme: dark;
 }
 
 .landing-root ::selection {
-  background-color: rgba(36, 71, 216, 0.16);
-  color: #14213d;
+  background-color: rgba(36, 71, 216, 0.22);
+  color: var(--l-ink);
 }
 
 .font-archivo {
@@ -420,51 +473,111 @@ body {
   font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-/* Light frosted liquid-glass panel (translucent refractive feel, zero neon glow) */
+/* Frosted liquid-glass panel (adapts cleanly to Light & Dark modes) */
 .landing-glass {
-  background: rgba(255, 255, 255, 0.8);
+  position: relative;
+  background: var(--l-glass-bg);
   backdrop-filter: blur(18px) saturate(150%);
   -webkit-backdrop-filter: blur(18px) saturate(150%);
-  border: 1px solid rgba(20, 33, 61, 0.11);
+  border: 1px solid var(--l-glass-border);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.94),
-    inset 0 -1px 0 rgba(20, 33, 61, 0.04),
-    0 12px 30px -22px rgba(20, 33, 61, 0.18);
+    inset 0 1px 0 var(--l-glass-inset-top),
+    inset 0 -1px 0 var(--l-glass-inset-bot),
+    var(--l-glass-shadow);
+  transition:
+    background-color 240ms ease,
+    border-color 220ms ease,
+    box-shadow 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .landing-glass-soft {
-  background: rgba(247, 249, 252, 0.82);
+  position: relative;
+  background: var(--l-glass-soft-bg);
   backdrop-filter: blur(14px) saturate(140%);
   -webkit-backdrop-filter: blur(14px) saturate(140%);
-  border: 1px solid rgba(20, 33, 61, 0.09);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  border: 1px solid var(--l-glass-border);
+  box-shadow:
+    inset 0 1px 0 var(--l-glass-inset-top),
+    var(--l-glass-shadow);
+  transition:
+    background-color 240ms ease,
+    border-color 220ms ease,
+    box-shadow 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Tactile liquid-glass card hover (subtle lift + specular glass sheen sweep) */
+.landing-card-hover {
+  overflow: hidden;
+}
+
+.landing-card-hover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.24) 48%,
+    transparent 74%
+  );
+  transform: translateX(-125%);
+  transition: transform 620ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.landing-root[data-theme="dark"] .landing-card-hover::after {
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.08) 48%,
+    transparent 74%
+  );
+}
+
+.landing-card-hover:hover {
+  transform: translateY(-4px);
+  border-color: var(--l-glass-border-hover);
+  box-shadow:
+    inset 0 1px 0 var(--l-glass-inset-top),
+    var(--l-glass-shadow-hover);
+}
+
+.landing-card-hover:hover::after {
+  transform: translateX(125%);
 }
 
 .landing-glass-nav {
-  background: rgba(247, 249, 252, 0.86);
+  background: var(--l-glass-nav-bg);
   backdrop-filter: blur(20px) saturate(160%);
   -webkit-backdrop-filter: blur(20px) saturate(160%);
-  border-bottom: 1px solid rgba(20, 33, 61, 0.1);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.94);
+  border-bottom: 1px solid var(--l-rule);
+  box-shadow: inset 0 1px 0 var(--l-glass-inset-top);
+  transition: background-color 240ms ease, border-color 240ms ease;
 }
 
 .landing-reading-veil {
-  background: rgba(247, 249, 252, 0.78);
+  background: var(--l-veil-bg);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
+  transition: background-color 240ms ease;
 }
 
 /* Tactile cobalt primary button (97% press scale, crisp keyboard focus) */
 .landing-btn-primary {
-  background-color: #2447d8;
+  background-color: var(--l-accent);
   color: #ffffff;
   transition:
     background-color 150ms ease,
-    transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms ease;
 }
 
 .landing-btn-primary:hover {
-  background-color: #1d3bb8;
+  background-color: var(--l-accent-hover);
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px -10px rgba(36, 71, 216, 0.55);
 }
 
 .landing-btn-primary:active {
@@ -472,12 +585,12 @@ body {
 }
 
 .landing-btn-secondary {
-  background: rgba(255, 255, 255, 0.72);
+  background: var(--l-glass-bg);
   backdrop-filter: blur(12px) saturate(140%);
   -webkit-backdrop-filter: blur(12px) saturate(140%);
-  color: #14213d;
-  border: 1px solid rgba(20, 33, 61, 0.16);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  color: var(--l-ink);
+  border: 1px solid var(--l-glass-border);
+  box-shadow: inset 0 1px 0 var(--l-glass-inset-top);
   transition:
     border-color 150ms ease,
     background-color 150ms ease,
@@ -485,8 +598,8 @@ body {
 }
 
 .landing-btn-secondary:hover {
-  border-color: rgba(36, 71, 216, 0.45);
-  background: rgba(255, 255, 255, 0.88);
+  border-color: var(--l-glass-border-hover);
+  transform: translateY(-1px);
 }
 
 .landing-btn-secondary:active {
@@ -497,7 +610,7 @@ body {
 .landing-root button:focus-visible,
 .landing-root input:focus-visible,
 .landing-root summary:focus-visible {
-  outline: 2px solid #2447d8;
+  outline: 2px solid var(--l-accent);
   outline-offset: 2px;
 }
 
@@ -507,7 +620,7 @@ body {
   appearance: none;
   height: 6px;
   border-radius: 9999px;
-  background: rgba(20, 33, 61, 0.14);
+  background: var(--l-track-bg);
   cursor: pointer;
 }
 
@@ -517,9 +630,9 @@ body {
   width: 18px;
   height: 18px;
   border-radius: 9999px;
-  background: #2447d8;
+  background: var(--l-accent);
   border: 2px solid #ffffff;
-  box-shadow: 0 1px 4px rgba(20, 33, 61, 0.3);
+  box-shadow: 0 1px 4px rgba(20, 33, 61, 0.35);
   transition: transform 120ms ease;
 }
 
@@ -531,9 +644,9 @@ body {
   width: 18px;
   height: 18px;
   border-radius: 9999px;
-  background: #2447d8;
+  background: var(--l-accent);
   border: 2px solid #ffffff;
-  box-shadow: 0 1px 4px rgba(20, 33, 61, 0.3);
+  box-shadow: 0 1px 4px rgba(20, 33, 61, 0.35);
 }
 
 @keyframes landing-ripple-expand {
@@ -571,9 +684,15 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .landing-btn-primary:hover,
   .landing-btn-primary:active,
-  .landing-btn-secondary:active {
+  .landing-btn-secondary:hover,
+  .landing-btn-secondary:active,
+  .landing-card-hover:hover {
     transform: none;
+  }
+  .landing-card-hover::after {
+    display: none;
   }
   .landing-click-ripple,
   .landing-bg-marker {

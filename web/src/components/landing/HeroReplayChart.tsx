@@ -10,7 +10,11 @@ import {
   simulateEquityAtRisk,
 } from "@/lib/demoSampleRun";
 
-export default function HeroReplayChart() {
+export default function HeroReplayChart({
+  theme = "light",
+}: {
+  theme?: "light" | "dark";
+}) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -59,7 +63,7 @@ export default function HeroReplayChart() {
 
     let rafId = 0;
     let lastStep = performance.now();
-    const msPerCandle = 46; // ~5.5 seconds total playback
+    const msPerCandle = 46;
 
     const step = (now: number) => {
       if (document.hidden) {
@@ -85,7 +89,6 @@ export default function HeroReplayChart() {
     return () => window.cancelAnimationFrame(rafId);
   }, [playing, reducedMotion, visibleBars]);
 
-  // Recalculate equity curve and pass/breach live from the single saved synthetic trade list
   const simulation = useMemo(
     () => simulateEquityAtRisk(riskPct, Math.max(0, visibleBars - 1), EXAMPLE_CHALLENGE_RULES),
     [riskPct, visibleBars]
@@ -96,13 +99,14 @@ export default function HeroReplayChart() {
     [riskPct]
   );
 
-  // Draw crisp 2D canvas (candles + trade markers + equity curve + red drawdown floor)
+  // Draw crisp 2D canvas synced with Light & Dark themes
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
+    const isDark = theme === "dark";
     const isCompact = canvasWidth < 640;
     const height = isCompact ? 270 : 324;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -114,6 +118,14 @@ export default function HeroReplayChart() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     ctx.clearRect(0, 0, canvasWidth, height);
+
+    const gridColor = isDark ? "rgba(226, 232, 240, 0.09)" : "rgba(20, 33, 61, 0.075)";
+    const dividerColor = isDark ? "rgba(226, 232, 240, 0.16)" : "rgba(20, 33, 61, 0.14)";
+    const axisInk = isDark ? "rgba(226, 232, 240, 0.68)" : "rgba(20, 33, 61, 0.62)";
+    const neutralEqInk = isDark ? "#EEF2FA" : "#14213D";
+    const gainColor = isDark ? "#10B981" : "#0E8A6D";
+    const lossColor = isDark ? "#F43F5E" : "#D1383D";
+    const dotFill = isDark ? "#0B101B" : "#FFFFFF";
 
     const padLeft = isCompact ? 12 : 18;
     const padRight = isCompact ? 62 : 76;
@@ -130,7 +142,6 @@ export default function HeroReplayChart() {
     const barsToShow = Math.max(1, Math.min(TOTAL_SAMPLE_BARS, visibleBars));
     const slotW = plotW / TOTAL_SAMPLE_BARS;
 
-    // Price scale computed across full dataset so chart stays completely steady while candles print
     let minPrice = Infinity;
     let maxPrice = -Infinity;
     for (const b of SAMPLE_SYNTHETIC_BARS) {
@@ -144,11 +155,11 @@ export default function HeroReplayChart() {
     const priceToY = (p: number) =>
       candleTop + (1 - (p - pMin) / (pMax - pMin)) * candleH;
 
-    // Horizontal grid lines for candle pane
-    ctx.strokeStyle = "rgba(20, 33, 61, 0.075)";
+    // Horizontal grid lines
+    ctx.strokeStyle = gridColor;
     ctx.lineWidth = 1;
     ctx.font = '500 13px "IBM Plex Mono", ui-monospace, monospace';
-    ctx.fillStyle = "rgba(20, 33, 61, 0.62)";
+    ctx.fillStyle = axisInk;
     ctx.textAlign = "left";
 
     const priceTicks = 3;
@@ -163,7 +174,7 @@ export default function HeroReplayChart() {
       ctx.fillText(val.toFixed(0), padLeft + plotW + 10, y + 4);
     }
 
-    // Draw candles one by one up to barsToShow
+    // Candlesticks
     const bodyW = Math.max(2, Math.min(6, slotW * 0.64));
     for (let i = 0; i < barsToShow; i++) {
       const bar = SAMPLE_SYNTHETIC_BARS[i]!;
@@ -173,7 +184,7 @@ export default function HeroReplayChart() {
       const hY = priceToY(bar.high);
       const lY = priceToY(bar.low);
       const bull = bar.close >= bar.open;
-      const color = bull ? "#0E8A6D" : "#D1383D";
+      const color = bull ? gainColor : lossColor;
 
       ctx.strokeStyle = color;
       ctx.lineWidth = 1.1;
@@ -188,7 +199,7 @@ export default function HeroReplayChart() {
       ctx.fillRect(x - bodyW / 2, top, bodyW, h);
     }
 
-    // Draw trade markers as candles print past entry/exit bars
+    // Trade markers
     for (const trade of SAMPLE_REPLAY_TRADES) {
       if (trade.entryBar < barsToShow) {
         const eb = SAMPLE_SYNTHETIC_BARS[trade.entryBar]!;
@@ -196,7 +207,7 @@ export default function HeroReplayChart() {
         const isLong = trade.side === "long";
         const y = isLong ? priceToY(eb.low) + 8 : priceToY(eb.high) - 8;
 
-        ctx.fillStyle = isLong ? "#0E8A6D" : "#D1383D";
+        ctx.fillStyle = isLong ? gainColor : lossColor;
         ctx.beginPath();
         if (isLong) {
           ctx.moveTo(x, y - 5);
@@ -216,8 +227,8 @@ export default function HeroReplayChart() {
         const x = padLeft + (trade.exitBar + 0.5) * slotW;
         const y = priceToY(xb.close);
         const win = trade.rMultiple > 0;
-        ctx.strokeStyle = win ? "#0E8A6D" : "#D1383D";
-        ctx.fillStyle = "#FFFFFF";
+        ctx.strokeStyle = win ? gainColor : lossColor;
+        ctx.fillStyle = dotFill;
         ctx.lineWidth = 1.6;
         ctx.beginPath();
         ctx.arc(x, y, 3, 0, Math.PI * 2);
@@ -226,15 +237,15 @@ export default function HeroReplayChart() {
       }
     }
 
-    // Thin divider rule between price and equity pane
-    ctx.strokeStyle = "rgba(20, 33, 61, 0.14)";
+    // Divider rule
+    ctx.strokeStyle = dividerColor;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(padLeft, dividerY + 0.5);
     ctx.lineTo(padLeft + plotW + padRight, dividerY + 0.5);
     ctx.stroke();
 
-    // Equity pane bounds: always frame -11% to +16% (or wider if curve exceeds)
+    // Equity bounds
     const maxRet = Math.max(12, ...fullSimulation.returnPctByBar) + 2;
     const minRet = Math.min(-10.5, ...fullSimulation.returnPctByBar) - 1.5;
     const retToY = (r: number) =>
@@ -242,34 +253,34 @@ export default function HeroReplayChart() {
 
     // 0% baseline
     const zeroY = Math.round(retToY(0)) + 0.5;
-    ctx.strokeStyle = "rgba(20, 33, 61, 0.14)";
+    ctx.strokeStyle = dividerColor;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(padLeft, zeroY);
     ctx.lineTo(padLeft + plotW, zeroY);
     ctx.stroke();
-    ctx.fillStyle = "rgba(20, 33, 61, 0.58)";
+    ctx.fillStyle = axisInk;
     ctx.fillText("0%", padLeft + plotW + 10, zeroY + 4);
 
     // +8% example target line
     const targetY = Math.round(retToY(EXAMPLE_CHALLENGE_RULES.profitTargetPct)) + 0.5;
     ctx.save();
     ctx.setLineDash([4, 4]);
-    ctx.strokeStyle = "rgba(14, 138, 109, 0.45)";
+    ctx.strokeStyle = isDark ? "rgba(16, 185, 129, 0.52)" : "rgba(14, 138, 109, 0.45)";
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(padLeft, targetY);
     ctx.lineTo(padLeft + plotW, targetY);
     ctx.stroke();
     ctx.restore();
-    ctx.fillStyle = "#0E8A6D";
+    ctx.fillStyle = gainColor;
     ctx.fillText("+8%", padLeft + plotW + 10, targetY + 4);
 
-    // -8% RED drawdown floor (prominent)
+    // -8% RED drawdown floor
     const floorY = Math.round(retToY(-EXAMPLE_CHALLENGE_RULES.maxDrawdownPct)) + 0.5;
     ctx.save();
     ctx.setLineDash([6, 4]);
-    ctx.strokeStyle = "#D1383D";
+    ctx.strokeStyle = lossColor;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.moveTo(padLeft, floorY);
@@ -277,23 +288,18 @@ export default function HeroReplayChart() {
     ctx.stroke();
     ctx.restore();
 
-    // Subtle red tint below drawdown floor
-    ctx.fillStyle = "rgba(209, 56, 61, 0.06)";
+    ctx.fillStyle = isDark ? "rgba(244, 63, 94, 0.1)" : "rgba(209, 56, 61, 0.06)";
     ctx.fillRect(padLeft, floorY, plotW, Math.max(0, eqTop + eqH - floorY));
 
-    ctx.fillStyle = "#D1383D";
+    ctx.fillStyle = lossColor;
     ctx.fillText("-8%", padLeft + plotW + 10, floorY + 4);
-
-    // Label floor inside plot left edge
-    ctx.fillStyle = "rgba(209, 56, 61, 0.88)";
     ctx.fillText("Drawdown floor (-8%)", padLeft + 6, floorY - 6);
 
-    // Equity line (splits into red if breached)
+    // Equity line
     const breachIdx = simulation.breachedAtBar;
     const eqLen = simulation.returnPctByBar.length;
 
     if (eqLen > 1) {
-      // Safe segment up to breach (or all bars if never breached)
       const safeEnd = breachIdx !== null ? Math.min(breachIdx, eqLen - 1) : eqLen - 1;
       ctx.beginPath();
       for (let i = 0; i <= safeEnd; i++) {
@@ -302,11 +308,10 @@ export default function HeroReplayChart() {
         if (i === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       }
-      ctx.strokeStyle = simulation.status === "pass" ? "#0E8A6D" : "#14213D";
+      ctx.strokeStyle = simulation.status === "pass" ? gainColor : neutralEqInk;
       ctx.lineWidth = 2.2;
       ctx.stroke();
 
-      // Post-breach segment in red
       if (breachIdx !== null && breachIdx < eqLen) {
         ctx.beginPath();
         for (let i = breachIdx; i < eqLen; i++) {
@@ -315,20 +320,19 @@ export default function HeroReplayChart() {
           if (i === breachIdx) ctx.moveTo(x, y);
           else ctx.lineTo(x, y);
         }
-        ctx.strokeStyle = "#D1383D";
+        ctx.strokeStyle = lossColor;
         ctx.lineWidth = 2.4;
         ctx.stroke();
 
-        // Mark breach point
         const bx = padLeft + (breachIdx + 0.5) * slotW;
         const by = retToY(simulation.returnPctByBar[breachIdx]!);
-        ctx.fillStyle = "#D1383D";
+        ctx.fillStyle = lossColor;
         ctx.beginPath();
         ctx.arc(bx, by, 4.5, 0, Math.PI * 2);
         ctx.fill();
       }
     }
-  }, [canvasWidth, visibleBars, simulation, fullSimulation]);
+  }, [canvasWidth, visibleBars, simulation, fullSimulation, theme]);
 
   const handleTogglePlay = () => {
     if (visibleBars >= TOTAL_SAMPLE_BARS) {
@@ -354,12 +358,14 @@ export default function HeroReplayChart() {
       ? "Survived drawdown, below +8% target"
       : "Replaying sample trades";
 
+  const gainTextClass = theme === "dark" ? "text-[#10B981]" : "text-[#0E8A6D]";
+  const lossTextClass = theme === "dark" ? "text-[#F43F5E]" : "text-[#D1383D]";
   const verdictColor =
     simulation.status === "breach"
-      ? "text-[#D1383D]"
+      ? lossTextClass
       : simulation.status === "pass"
-      ? "text-[#0E8A6D]"
-      : "text-[#14213D]";
+      ? gainTextClass
+      : "text-[var(--l-ink)]";
 
   return (
     <div
@@ -367,16 +373,16 @@ export default function HeroReplayChart() {
       data-no-marker="true"
       className="landing-glass w-full overflow-hidden rounded-xl"
     >
-      {/* Top Bar: Instrument label, replay telemetry, Pause & Restart */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#14213D]/10 px-4 py-2.5 sm:px-5">
+      {/* Top Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--l-rule)] px-4 py-2.5 sm:px-5">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[13px]">
-          <span className="font-semibold text-[#14213D]">
+          <span className="font-semibold text-[var(--l-ink)]">
             Synthetic sample · XAUUSD 15m
           </span>
-          <span className="font-plex-mono tabular-nums text-[#14213D]/70">
+          <span className="font-plex-mono tabular-nums text-[var(--l-ink-70)]">
             Candle {visibleBars}/{TOTAL_SAMPLE_BARS}
           </span>
-          <span className="font-plex-mono tabular-nums text-[#14213D]/70">
+          <span className="font-plex-mono tabular-nums text-[var(--l-ink-70)]">
             Trades {simulation.completedTradesCount}/{SAMPLE_REPLAY_TRADES.length}
           </span>
         </div>
@@ -403,8 +409,12 @@ export default function HeroReplayChart() {
         </div>
       </div>
 
-      {/* Main Flat Canvas: Candlesticks + Trade Markers + Equity Curve & Red Floor */}
-      <div ref={containerRef} className="w-full bg-white/55">
+      {/* Main Flat Canvas */}
+      <div
+        ref={containerRef}
+        className="w-full"
+        style={{ backgroundColor: "var(--l-canvas-pane)" }}
+      >
         <canvas
           ref={canvasRef}
           role="img"
@@ -413,12 +423,12 @@ export default function HeroReplayChart() {
         />
       </div>
 
-      {/* Bottom Interactive Risk Slider + Live Recalculated Pass/Breach Bar */}
-      <div className="flex flex-col gap-3 border-t border-[#14213D]/10 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+      {/* Bottom Interactive Risk Slider + Live Pass/Breach Bar */}
+      <div className="flex flex-col gap-3 border-t border-[var(--l-rule)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
         <div className="flex flex-wrap items-center gap-3 sm:gap-4">
           <label
             htmlFor="hero-risk-slider"
-            className="text-[13px] font-medium text-[#14213D]"
+            className="text-[13px] font-medium text-[var(--l-ink)]"
           >
             Risk per trade
           </label>
@@ -433,17 +443,17 @@ export default function HeroReplayChart() {
             aria-label="Risk per trade percentage"
             className="landing-range w-36 sm:w-44"
           />
-          <span className="font-plex-mono min-w-[44px] text-[14px] font-semibold tabular-nums text-[#2447D8]">
+          <span className="font-plex-mono min-w-[44px] text-[14px] font-semibold tabular-nums text-[var(--l-accent)]">
             {riskPct.toFixed(1)}%
           </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[13px] sm:text-[14px]">
           <div className="flex items-center gap-1.5">
-            <span className="text-[#14213D]/65">Return</span>
+            <span className="text-[var(--l-ink-65)]">Return</span>
             <span
               className={`font-plex-mono font-semibold tabular-nums ${
-                simulation.finalReturnPct >= 0 ? "text-[#0E8A6D]" : "text-[#D1383D]"
+                simulation.finalReturnPct >= 0 ? gainTextClass : lossTextClass
               }`}
             >
               {simulation.finalReturnPct >= 0 ? "+" : ""}
@@ -452,12 +462,12 @@ export default function HeroReplayChart() {
           </div>
 
           <div className="flex items-center gap-1.5">
-            <span className="text-[#14213D]/65">Max drawdown</span>
+            <span className="text-[var(--l-ink-65)]">Max drawdown</span>
             <span
               className={`font-plex-mono font-semibold tabular-nums ${
                 simulation.maxDrawdownPct >= EXAMPLE_CHALLENGE_RULES.maxDrawdownPct
-                  ? "text-[#D1383D]"
-                  : "text-[#14213D]"
+                  ? lossTextClass
+                  : "text-[var(--l-ink)]"
               }`}
             >
               -{simulation.maxDrawdownPct.toFixed(1)}%
@@ -474,7 +484,10 @@ export default function HeroReplayChart() {
       </div>
 
       {/* Honest example-limits & synthetic-data footnote (>= 13px) */}
-      <div className="border-t border-[#14213D]/8 bg-[#F7F9FC]/65 px-4 py-2 text-[13px] text-[#14213D]/65 sm:px-5">
+      <div
+        className="border-t border-[var(--l-rule-soft)] px-4 py-2 text-[13px] text-[var(--l-ink-65)] sm:px-5"
+        style={{ backgroundColor: "var(--l-veil-bg)" }}
+      >
         Recalculated from one saved synthetic trade list against example rules ($100,000 account, +8% target, -8% max drawdown). No affiliation with FTMO.
       </div>
     </div>

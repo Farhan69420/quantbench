@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { motion, useReducedMotion } from "framer-motion";
-import { ArrowRight, Moon, Sun } from "lucide-react";
+import { ArrowRight, Layers, Moon, Sun } from "lucide-react";
 import LiveMarketFieldCanvas from "./landing/LiveMarketFieldCanvas";
 import CobaltCursorOverlay from "./landing/CobaltCursorOverlay";
 import HeroReplayChart from "./landing/HeroReplayChart";
@@ -164,71 +164,73 @@ export default function LandingPage() {
       {/* Cobalt trailing ring, click ripples, and empty-space markers */}
       <CobaltCursorOverlay theme={theme} />
 
-      {/* 1. Sticky Liquid-Glass Navbar: Logo, links, Theme toggle, Sign in, Primary CTA */}
-      <header className="landing-glass-nav sticky top-0 z-30">
-        <div className="mx-auto flex h-14 max-w-[1160px] items-center justify-between gap-3 px-4 sm:px-8">
+      {/* 1. Floating Pill Liquid-Glass Navbar */}
+      <header className="sticky top-0 z-30 px-3 pt-3.5 sm:px-6">
+        <div className="landing-glass-nav mx-auto flex h-[54px] max-w-[980px] items-center justify-between gap-2 rounded-full px-3 sm:gap-3 sm:px-5">
           <Link
             href="/"
-            className="font-archivo shrink-0 text-[18px] font-extrabold tracking-tight text-[var(--l-ink)]"
+            className="flex shrink-0 items-center gap-2 text-[var(--l-ink)]"
           >
-            QuantBench
+            <span
+              className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--l-accent)] text-white"
+              aria-hidden="true"
+            >
+              <Layers className="h-3.5 w-3.5" />
+            </span>
+            <span className="font-archivo text-[16px] font-extrabold tracking-tight sm:text-[17px]">
+              QuantBench
+            </span>
           </Link>
 
           <nav
             aria-label="Primary navigation"
-            className="hidden items-center gap-6 text-[14px] font-medium text-[var(--l-ink-80)] lg:flex"
+            className="hidden items-center gap-6 text-[14px] font-medium text-[var(--l-ink-70)] lg:flex"
           >
-            <a href="#how-it-works" className="transition-colors hover:text-[var(--l-accent)]">
+            <a href="#how-it-works" className="transition-colors hover:text-[var(--l-ink)]">
               How it works
             </a>
-            <a href="#trust" className="transition-colors hover:text-[var(--l-accent)]">
+            <a href="#trust" className="transition-colors hover:text-[var(--l-ink)]">
               Why trust it
             </a>
-            <a href="#markets" className="transition-colors hover:text-[var(--l-accent)]">
+            <a href="#markets" className="transition-colors hover:text-[var(--l-ink)]">
               Markets
             </a>
-            <a href="#architecture" className="transition-colors hover:text-[var(--l-accent)]">
+            <a href="#architecture" className="transition-colors hover:text-[var(--l-ink)]">
               Architecture
             </a>
-            <a href="#faq" className="transition-colors hover:text-[var(--l-accent)]">
+            <a href="#faq" className="transition-colors hover:text-[var(--l-ink)]">
               FAQ
             </a>
           </nav>
 
-          <div className="flex items-center gap-2 sm:gap-2.5">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <button
               type="button"
               onClick={toggleTheme}
               aria-label={theme === "light" ? "Switch to dark mode" : "Switch to light mode"}
               title={theme === "light" ? "Switch to dark mode" : "Switch to light mode"}
               data-testid="theme-toggle"
-              className="landing-btn-secondary inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--l-glass-border)] text-[var(--l-ink-80)] transition-colors hover:border-[var(--l-glass-border-hover)] hover:text-[var(--l-ink)]"
             >
               {theme === "light" ? (
-                <>
-                  <Moon className="h-4 w-4" />
-                  <span className="hidden sm:inline">Dark</span>
-                </>
+                <Moon className="h-4 w-4" />
               ) : (
-                <>
-                  <Sun className="h-4 w-4" />
-                  <span className="hidden sm:inline">Light</span>
-                </>
+                <Sun className="h-4 w-4" />
               )}
             </button>
 
             <Link
               href="/auth"
-              className="landing-btn-secondary inline-flex h-9 items-center rounded-lg px-3.5 text-[14px] font-medium"
+              className="shrink-0 whitespace-nowrap px-1 text-[14px] font-medium text-[var(--l-ink-80)] transition-colors hover:text-[var(--l-ink)]"
             >
-              Sign in
+              Log in
             </Link>
 
             <Link
               href="/workbench?demo=1"
-              className="landing-btn-primary inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-[14px] font-semibold sm:px-4"
+              className="landing-nav-pill-cta inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-[14px] font-semibold sm:px-4"
             >
-              <span className="hidden sm:inline">Try a sample backtest</span>
+              <span className="hidden sm:inline">Start free</span>
               <span className="sm:hidden">Sample</span>
             </Link>
           </div>
@@ -236,31 +238,32 @@ export default function LandingPage() {
       </header>
 
       <main className="relative z-10 mx-auto max-w-[1160px] px-5 sm:px-8">
-        {/* 2 & 3. Hero + Centerpiece Replay Chart (fully visible at 1440x900) */}
+        {/* 2 & 3. Centered Editorial Hero + Centerpiece Replay Chart (fully visible at 1440x900) */}
         <section className="pt-6 pb-14 sm:pt-7 sm:pb-16">
           <motion.div
             initial={revealInitial}
             animate={revealAnimate}
             transition={{ duration: 0.45, ease: EASE_OUT }}
-            className="landing-reading-veil max-w-[780px] rounded-xl px-1 py-1 sm:px-0"
+            className="landing-reading-veil mx-auto max-w-[820px] rounded-2xl px-3 py-2 text-center"
           >
-            <h1 className="font-archivo text-[32px] leading-[1.08] font-extrabold tracking-[-0.025em] text-[var(--l-ink)] sm:text-[42px] lg:text-[46px]">
-              Test your strategy before you risk the challenge fee.
+            <h1 className="font-archivo text-[34px] leading-[1.06] font-extrabold tracking-[-0.03em] text-[var(--l-ink)] sm:text-[48px] lg:text-[54px]">
+              Test your strategy before
+              <br className="hidden sm:inline" /> you risk the challenge fee.
             </h1>
-            <p className="mt-3 max-w-[660px] text-[16px] leading-[1.5] text-[var(--l-ink-80)] sm:text-[17px]">
+            <p className="mx-auto mt-3.5 max-w-[600px] text-[15px] leading-[1.55] text-[var(--l-ink-70)] sm:text-[17px]">
               Describe it in plain English, backtest it with costs, check it on unseen data, and see whether it breaks drawdown limits.
             </p>
-            <div className="mt-5 flex flex-wrap items-center gap-5">
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-5">
               <Link
                 href="/workbench?demo=1"
-                className="landing-btn-primary group inline-flex items-center gap-2 rounded-lg px-5 py-2.5 text-[15px] font-semibold"
+                className="landing-hero-pill-cta group inline-flex items-center gap-2 rounded-full px-6 py-2.5 text-[15px] font-semibold"
               >
                 <span>Try a sample backtest</span>
                 <ArrowRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-0.5" />
               </Link>
               <a
                 href="#how-it-works"
-                className="text-[15px] font-medium text-[var(--l-accent)] underline decoration-[var(--l-accent)]/35 underline-offset-4 transition-colors hover:decoration-[var(--l-accent)]"
+                className="text-[15px] font-medium text-[var(--l-ink-80)] transition-colors hover:text-[var(--l-ink)]"
               >
                 How the testing works
               </a>

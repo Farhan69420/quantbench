@@ -12,6 +12,7 @@ import {
   Target,
 } from "lucide-react";
 import { evaluatePropFirmApi } from "@/lib/api";
+import { DEMO_RUN_ID, evaluateDemoPropFirm } from "@/lib/demoSampleRun";
 import type { PropFirmConfig, PropFirmEvaluationResult } from "@/lib/types";
 import { AnimatedAward } from "@/components/animate-ui/icons";
 
@@ -166,6 +167,12 @@ export default function PropFirmChallengeCard({
 
   const runEvaluation = useCallback(
     async (targetRunId: string, evalCfg: PropFirmConfig) => {
+      if (targetRunId === DEMO_RUN_ID) {
+        setError(null);
+        setLoading(false);
+        setResult(evaluateDemoPropFirm(evalCfg));
+        return;
+      }
       setLoading(true);
       setError(null);
       try {

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   Activity,
@@ -29,6 +30,7 @@ import {
   runBacktestApi,
   runWalkForwardApi,
 } from "@/lib/api";
+import { DEMO_RUN_ID, buildDemoWorkbenchData } from "@/lib/demoSampleRun";
 import type {
   GroqModelStatus,
   HealthResponse,
@@ -68,7 +70,8 @@ function formatCurrency(v: number): string {
 export default function WorkbenchView() {
   const { user, loading: authLoading, signOut } = useAuth();
   const searchParams = useSearchParams();
-  const [activeNav, setActiveNav] = useState<NavSection>("agent");
+  const isDemoMode = searchParams.get("demo") === "1";
+  const [activeNav, setActiveNav] = useState<NavSection>(isDemoMode ? "charts" : "agent");
   const [config, setConfig] = useState<WorkbenchConfig | null>(null);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [aiModels, setAiModels] = useState<GroqModelStatus[]>([]);
@@ -138,6 +141,13 @@ export default function WorkbenchView() {
 
   const loadRunDetail = useCallback(
     async (runId: string, requestedChartTf?: Timeframe, fullHist?: boolean) => {
+      if (isDemoMode && runId === DEMO_RUN_ID) {
+        const demo = buildDemoWorkbenchData();
+        setRunDetail(demo.runDetail);
+        setSelectedRunId(DEMO_RUN_ID);
+        setChartTimeframe("15m");
+        return;
+      }
       const useFullHistory = fullHist ?? chartFullHistory;
       if (requestedChartTf || fullHist !== undefined) {
         setSwitchingChartTf(true);
@@ -158,10 +168,27 @@ export default function WorkbenchView() {
         setSwitchingChartTf(false);
       }
     },
-    [chartFullHistory]
+    [chartFullHistory, isDemoMode]
   );
 
   const refreshInitial = useCallback(async () => {
+    if (isDemoMode) {
+      const demo = buildDemoWorkbenchData();
+      setConfig(demo.config);
+      setHealth(demo.health);
+      setRuns(demo.runs);
+      setSelectedRunId(DEMO_RUN_ID);
+      setRunDetail(demo.runDetail);
+      setSymbol("XAUUSD");
+      setTimeframe("15m");
+      setChartTimeframe("15m");
+      setStrategyName("orb_15m");
+      setDryRun(true);
+      setAiBuilderExpanded(false);
+      setErrorMsg(null);
+      setBootLoading(false);
+      return;
+    }
     setBootLoading(true);
     setErrorMsg(null);
     try {
@@ -191,13 +218,17 @@ export default function WorkbenchView() {
     } finally {
       setBootLoading(false);
     }
-  }, [loadRunDetail]);
+  }, [isDemoMode, loadRunDetail]);
 
   useEffect(() => {
+    if (isDemoMode) {
+      void refreshInitial();
+      return;
+    }
     if (!authLoading && user) {
       void refreshInitial();
     }
-  }, [authLoading, user, refreshInitial]);
+  }, [isDemoMode, authLoading, user, refreshInitial]);
 
   const handleSymbolChange = (nextSym: string) => {
     setSymbol(nextSym);
@@ -380,7 +411,7 @@ export default function WorkbenchView() {
     activeRun: runDetail,
   };
 
-  if (authLoading) {
+  if (!isDemoMode && authLoading) {
     return (
       <div className="relative flex min-h-screen flex-col items-center justify-center text-zinc-300">
         <LiquidBackdrop intensity="dashboard" />
@@ -392,7 +423,7 @@ export default function WorkbenchView() {
     );
   }
 
-  if (!user) {
+  if (!isDemoMode && !user) {
     return <AuthGateScreen />;
   }
 
@@ -416,21 +447,48 @@ export default function WorkbenchView() {
         />
 
         <div className="min-w-0 flex-1 space-y-5">
+          {isDemoMode && (
+            <div className="liquid-glass flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-400/30 px-4 py-3 text-sm text-zinc-100">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="font-semibold text-white">Sample demo run</span>
+                <span className="text-zinc-300">
+                  Synthetic XAUUSD 15m bars and saved sample trades — no sign-in or API key required.
+                </span>
+              </div>
+              <div className="flex items-center gap-2.5 text-xs font-medium">
+                <button
+                  type="button"
+                  onClick={() => setAiBuilderExpanded((v) => !v)}
+                  className="rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-zinc-200 transition hover:bg-white/10"
+                >
+                  {aiBuilderExpanded ? "Hide AI builder" : "Open AI builder (BYOK)"}
+                </button>
+                <Link
+                  href="/"
+                  className="rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-zinc-200 transition hover:bg-white/10"
+                >
+                  Back to overview
+                </Link>
+              </div>
+            </div>
+          )}
           {/* Highlighted Top Hero: Conversational Animated-Border AI Strategy Architect */}
-          <GroqStrategyStudio
-            groqConfigured={Boolean(health?.groq_configured)}
-            byokMode={Boolean(health?.byok_mode)}
-            defaultModel={health?.groq_default_model || "openai/gpt-oss-120b"}
-            models={aiModels}
-            onModelsUpdated={setAiModels}
-            onUserKeyChange={setUserHasGroqKey}
-            context={studioContext}
-            onRegistered={handleStrategyRegistered}
-            onAgentBacktestComplete={handleAgentBacktestComplete}
-            expanded={aiBuilderExpanded}
-            onToggleExpanded={() => setAiBuilderExpanded((v) => !v)}
-            externalPrompt={pineToAiPrompt}
-          />
+          {(!isDemoMode || aiBuilderExpanded) && (
+            <GroqStrategyStudio
+              groqConfigured={Boolean(health?.groq_configured)}
+              byokMode={Boolean(health?.byok_mode)}
+              defaultModel={health?.groq_default_model || "openai/gpt-oss-120b"}
+              models={aiModels}
+              onModelsUpdated={setAiModels}
+              onUserKeyChange={setUserHasGroqKey}
+              context={studioContext}
+              onRegistered={handleStrategyRegistered}
+              onAgentBacktestComplete={handleAgentBacktestComplete}
+              expanded={aiBuilderExpanded}
+              onToggleExpanded={() => setAiBuilderExpanded((v) => !v)}
+              externalPrompt={pineToAiPrompt}
+            />
+          )}
 
           {/* Full-Width Commanding Telemetry & Chart Canvas (Bar Replay + Indicators + Pine Editor) */}
           {errorMsg && (

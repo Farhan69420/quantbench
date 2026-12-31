@@ -3,9 +3,9 @@ import { AuthProvider } from "@/components/AuthProvider";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "QuantBench — CFD Quant Workbench",
+  title: "QuantBench — Test your strategy before you risk the challenge fee",
   description:
-    "Ingest 2-year CFD market data into DuckDB & Parquet, draft strategies with Groq AI and automatic 429 failover, run low-commission SimBroker backtests, Bar Replay, Pine Script v5, and purged walk-forward validation.",
+    "Describe a trading strategy in plain English, backtest it with realistic spread and commission costs, verify it on unseen data, and see whether it breaks drawdown limits.",
 };
 
 export default function RootLayout({
@@ -15,6 +15,14 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className="dark">
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link
+          href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@112.5,600;112.5,700;112.5,800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap"
+          rel="stylesheet"
+        />
+      </head>
       <body className="min-h-screen bg-[#09090B] font-sans text-zinc-100 antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
         <AuthProvider>{children}</AuthProvider>
       </body>

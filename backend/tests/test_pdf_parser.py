@@ -133,3 +133,14 @@ def test_extract_pdf_endpoint_via_fastapi() -> None:
         json={"filename": "bad.pdf", "content_base64": base64.b64encode(b"plain text").decode("ascii")},
     )
     assert bad.status_code == 400
+
+
+def test_long_pinescript_chat_turn_accepted() -> None:
+    from backend.ai.groq_builder import ChatTurn
+    from backend.api.main import AgentTurnRequest
+
+    long_script = "strategy('VWAP + EMA')\n" + ("if longCondition\n    strategy.entry('L', strategy.long)\n" * 160)
+    assert len(long_script) > 6000
+    turn = ChatTurn(role="user", content=long_script)
+    req = AgentTurnRequest(messages=[turn])
+    assert len(req.messages[0].content) == len(long_script)

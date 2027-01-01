@@ -38,7 +38,7 @@ class PropFirmEvaluateRequest(BaseModel):
 
 
 class DraftStrategyRequest(BaseModel):
-    prompt: str = Field(..., min_length=5, max_length=2000)
+    prompt: str = Field(..., min_length=5, max_length=16000)
     model: str | None = None
     auto_fallback: bool = True
 

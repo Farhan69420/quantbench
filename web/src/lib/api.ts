@@ -167,6 +167,28 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
       }
       if (typeof body.detail === "string" && body.detail) {
         detail = body.detail;
+      } else if (Array.isArray(body.detail) && body.detail.length > 0) {
+        const formatted = body.detail
+          .slice(0, 3)
+          .map((item) => {
+            if (typeof item === "string") return item;
+            if (item && typeof item === "object") {
+              const rec = item as { loc?: unknown[]; msg?: unknown };
+              const loc = Array.isArray(rec.loc)
+                ? rec.loc
+                    .filter((part) => part !== "body")
+                    .map(String)
+                    .join(".")
+                : "";
+              const msg = typeof rec.msg === "string" ? rec.msg : JSON.stringify(item);
+              return loc ? `${loc}: ${msg}` : msg;
+            }
+            return String(item);
+          })
+          .join("; ");
+        if (formatted) {
+          detail = `Validation error (${res.status}): ${formatted}`;
+        }
       }
     } catch (err) {
       if (err instanceof ApiRateLimitError || err instanceof ApiMissingKeyError) throw err;

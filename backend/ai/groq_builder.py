@@ -203,7 +203,7 @@ class DraftStrategyResponse(BaseModel):
 
 class ChatTurn(BaseModel):
     role: str = Field(..., pattern="^(user|assistant)$")
-    content: str = Field(..., min_length=1, max_length=4000)
+    content: str = Field(..., min_length=1, max_length=24000)
 
 
 class StrategyChatResponse(BaseModel):
@@ -1403,9 +1403,15 @@ class GroqStrategyBuilder:
         if isinstance(attached_paper, dict) and attached_paper.get("text"):
             p_name = str(attached_paper.get("filename") or "strategy.pdf")
             p_text = str(attached_paper.get("text") or "")[:6500]
-            paper_snippet = (
+            paper_snippet += (
                 f"\n\nReference strategy PDF ({p_name}) excerpt to implement faithfully:\n"
                 f"{p_text}\n"
+            )
+        long_input = ctx.get("full_strategy_input")
+        if isinstance(long_input, str) and long_input.strip():
+            paper_snippet += (
+                "\n\nFull user-supplied strategy/script text to implement faithfully:\n"
+                f"{long_input.strip()[:8000]}\n"
             )
 
         effective_prompt = (

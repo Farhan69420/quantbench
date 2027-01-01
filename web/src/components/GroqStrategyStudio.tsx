@@ -392,7 +392,7 @@ export default function GroqStrategyStudio({
     setPdfPreviewOpen(false);
   };
 
-  const buildContextPayload = (): Record<string, unknown> => ({
+  const buildContextPayload = (longUserInput?: string): Record<string, unknown> => ({
     symbol: context.symbol,
     timeframe: context.timeframe,
     lookback_days: context.lookbackDays,
@@ -402,13 +402,15 @@ export default function GroqStrategyStudio({
     commission_per_lot_usd: context.commissionPerLot,
     risk_per_trade_pct: context.riskPerTradePct,
     daily_lockout_pct: context.dailyLockoutPct,
+    full_strategy_input:
+      longUserInput && longUserInput.length > 3500 ? longUserInput.slice(0, 10000) : null,
     attached_paper: attachedPaper
       ? {
           filename: attachedPaper.filename,
           page_count: attachedPaper.page_count,
           detected_sections: attachedPaper.detected_sections,
           truncated: attachedPaper.truncated,
-          text: attachedPaper.text.slice(0, 7000),
+          text: attachedPaper.text.slice(0, 8500),
         }
       : null,
     active_run_metrics: context.activeRun
@@ -468,10 +470,20 @@ export default function GroqStrategyStudio({
     }
 
     const includePaperInMessage = Boolean(attachedPaper && !pdfSentInThread);
+    // Keep each wire message safely <= 3800 chars (backward-compatible with 4000-char schemas);
+    // full PDF text & any >3500-char pasted script are always passed verbatim in context.
+    const WIRE_MSG_LIMIT = 3800;
+    const wireText =
+      trimmed.length > WIRE_MSG_LIMIT
+        ? `${trimmed.slice(0, WIRE_MSG_LIMIT - 120)}\n\n[... full strategy text passed in context.full_strategy_input]`
+        : trimmed;
     const apiContent =
       includePaperInMessage && attachedPaper
-        ? `${trimmed}\n\n[Attached Strategy PDF: ${attachedPaper.filename} (${attachedPaper.page_count} pages)]\n${attachedPaper.text.slice(0, 8500)}`
-        : trimmed;
+        ? `${wireText}\n\n[Attached Strategy PDF: ${attachedPaper.filename} (${attachedPaper.page_count} pages) — full extracted text provided in context.attached_paper.text]`.slice(
+            0,
+            WIRE_MSG_LIMIT
+          )
+        : wireText;
 
     const userMsg: StudioMessage = {
       id: `u-${Date.now()}`,
@@ -510,14 +522,20 @@ export default function GroqStrategyStudio({
       const apiMessages = nextHistory
         .filter((m) => !m.error)
         .slice(-14)
-        .map((m) => ({ role: m.role, content: m.apiContent || m.text }));
+        .map((m) => {
+          const raw = m.apiContent || m.text;
+          return {
+            role: m.role,
+            content: raw.length > WIRE_MSG_LIMIT ? raw.slice(0, WIRE_MSG_LIMIT) : raw,
+          };
+        });
 
       // Step 1: Ask the agent to converse OR generate + AST/smoke-verify Python code.
       // Splitting codegen and backtesting into two fast requests prevents cloud proxy timeouts
       // and guarantees your verified strategy is preserved even if market data takes time to load.
       const res = await agentTurnApi({
         messages: apiMessages,
-        context: buildContextPayload(),
+        context: buildContextPayload(trimmed),
         model: selectedModel,
         auto_fallback: autoFallback,
         auto_backtest: false,

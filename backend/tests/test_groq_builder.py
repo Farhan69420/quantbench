@@ -644,3 +644,39 @@ def test_fenced_blocks_and_json_mode_400_retry(tmp_path: Path) -> None:
     assert "response_format" not in attempts[1]
     assert "momentum_breakout" in content
     assert model_used == "openai/gpt-oss-120b"
+
+
+def test_extract_strategy_draft_handles_extra_data_and_untagged_fences() -> None:
+    """Regression test for 'Extra data: line N column 1' when LLM emits raw JSON + Python or untagged fences."""
+    from backend.ai.groq_builder import _extract_strategy_draft
+
+    # Case 1: Raw JSON object followed directly by raw Python code containing dict literals `{...}`
+    raw_json_then_python = (
+        json.dumps(VALID_SPEC_DICT, indent=2)
+        + "\n\n"
+        + VALID_STRATEGY_CODE.strip()
+    )
+    spec1, code1 = _extract_strategy_draft(raw_json_then_python)
+    assert spec1.name == "momentum_breakout"
+    assert "class MomentumBreakoutStrategy(BaseStrategy):" in code1
+
+    # Case 2: Untagged fenced blocks (no `json` / `python` language tags)
+    untagged_blocks = (
+        "```\n"
+        + json.dumps(VALID_SPEC_DICT, indent=2)
+        + "\n```\n\n```\n"
+        + VALID_STRATEGY_CODE.strip()
+        + "\n```"
+    )
+    spec2, code2 = _extract_strategy_draft(untagged_blocks)
+    assert spec2.name == "momentum_breakout"
+    assert "def on_bar" in code2
+
+    # Case 3: Pure JSON payload followed by trailing explanatory prose containing `{}`
+    trailing_prose = (
+        json.dumps({"spec": VALID_SPEC_DICT, "python_code": VALID_STRATEGY_CODE})
+        + "\n\nNote: default_params = {'lookback': 10} can be tuned."
+    )
+    spec3, code3 = _extract_strategy_draft(trailing_prose)
+    assert spec3.name == "momentum_breakout"
+    assert "BaseStrategy" in code3

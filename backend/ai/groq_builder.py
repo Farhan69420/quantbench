@@ -746,46 +746,103 @@ Return ONLY valid JSON matching this exact schema (no markdown fences):
 """
 
 
-def _extract_json_payload(raw_text: str) -> dict[str, Any]:
+def _extract_json_payload_with_end(raw_text: str) -> tuple[dict[str, Any], int]:
+    """Decode the first valid JSON object in `raw_text` using raw_decode (immune to trailing Python/text)."""
     text = raw_text.strip()
-    if text.startswith("```"):
-        text = re.sub(r"^```(?:json)?\s*", "", text)
-        text = re.sub(r"\s*```$", "", text)
-    start_idx = text.find("{")
-    end_idx = text.rfind("}")
-    if start_idx == -1 or end_idx == -1 or end_idx <= start_idx:
-        raise ValueError("Model response did not contain a JSON object.")
-    return json.loads(text[start_idx : end_idx + 1])
+    decoder = json.JSONDecoder()
+    search_from = 0
+    while True:
+        start_idx = text.find("{", search_from)
+        if start_idx == -1:
+            raise ValueError("Model response did not contain a valid JSON object.")
+        try:
+            obj, end_idx = decoder.raw_decode(text, start_idx)
+            if isinstance(obj, dict):
+                return obj, end_idx
+        except json.JSONDecodeError:
+            pass
+        search_from = start_idx + 1
+
+
+def _extract_json_payload(raw_text: str) -> dict[str, Any]:
+    obj, _ = _extract_json_payload_with_end(raw_text)
+    return obj
+
+
+def _strip_outer_code_fence(block: str) -> str:
+    cleaned = block.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```[a-zA-Z0-9_-]*\s*\n?", "", cleaned)
+        cleaned = re.sub(r"\n?```\s*$", "", cleaned)
+    return cleaned.strip()
 
 
 def _extract_strategy_draft(raw_text: str) -> tuple[StrategySpec, str]:
-    """Extract (StrategySpec, python_code) from either fenced ```json + ```python blocks or JSON."""
+    """Extract (StrategySpec, python_code) robustly across fenced, untagged, or raw JSON + Python outputs."""
     text = raw_text.strip()
 
-    # Path 1: Preferred two-block format (```json ... ``` + ```python ... ```) — immune to JSON escaping errors
-    py_match = re.search(r"```(?:python|py)\s*\n([\s\S]*?)```", text, flags=re.IGNORECASE)
-    json_match = re.search(r"```json\s*\n([\s\S]*?)```", text, flags=re.IGNORECASE)
-    if py_match and json_match:
-        python_code = py_match.group(1).strip()
-        spec_obj = json.loads(json_match.group(1).strip())
-        if isinstance(spec_obj, dict) and ("spec" in spec_obj or "strategy_spec" in spec_obj):
-            spec_obj = spec_obj.get("spec") or spec_obj.get("strategy_spec")
-        spec = StrategySpec.model_validate(spec_obj)
-        if not python_code:
-            raise ValueError("Empty python_code block in model output.")
-        return spec, python_code
+    # Collect all fenced code blocks (tagged or untagged)
+    fenced_blocks: list[tuple[str, str]] = [
+        ((m.group(1) or "").strip().lower(), m.group(2).strip())
+        for m in re.finditer(r"```([a-zA-Z0-9_-]*)[ \t]*\r?\n([\s\S]*?)```", text)
+    ]
 
-    # Path 2: Pure JSON object {"spec": {...}, "python_code": "..."}
-    parsed = _extract_json_payload(text)
-    raw_spec = parsed.get("spec") or parsed.get("strategy_spec") or (
-        parsed if "name" in parsed and "description" in parsed else None
+    # Identify Python block (explicit python/py tag, or untagged block defining BaseStrategy/on_bar)
+    python_code = ""
+    for lang, body in fenced_blocks:
+        if lang in ("python", "py") and body:
+            python_code = body
+            break
+    if not python_code:
+        for lang, body in fenced_blocks:
+            if lang != "json" and ("BaseStrategy" in body or "def on_bar" in body):
+                python_code = body
+                break
+
+    # Identify JSON spec block (explicit json tag, or untagged block starting with '{')
+    spec_obj: dict[str, Any] | None = None
+    for lang, body in fenced_blocks:
+        if lang == "json" and body:
+            try:
+                spec_obj = _extract_json_payload(body)
+                break
+            except Exception:
+                pass
+    if spec_obj is None:
+        for lang, body in fenced_blocks:
+            if lang not in ("python", "py") and body.lstrip().startswith("{"):
+                try:
+                    spec_obj = _extract_json_payload(body)
+                    break
+                except Exception:
+                    pass
+
+    # Fallback: parse first JSON object directly from raw text using raw_decode (handles unfenced JSON + Python)
+    trailing_after_json = ""
+    if spec_obj is None:
+        spec_obj, json_end = _extract_json_payload_with_end(text)
+        trailing_after_json = text[json_end:].strip()
+
+    raw_spec = (
+        spec_obj.get("spec")
+        or spec_obj.get("strategy_spec")
+        or (spec_obj if ("name" in spec_obj and "description" in spec_obj) else None)
     )
     spec = StrategySpec.model_validate(raw_spec)
-    python_code = str(parsed.get("python_code") or "").strip()
-    if not python_code and py_match:
-        python_code = py_match.group(1).strip()
+
+    if not python_code and isinstance(spec_obj.get("python_code"), str):
+        python_code = spec_obj["python_code"].strip()
+
+    # Handle unfenced raw JSON followed directly by raw Python code
+    if not python_code and trailing_after_json:
+        candidate = _strip_outer_code_fence(trailing_after_json)
+        if "BaseStrategy" in candidate or "def on_bar" in candidate:
+            # Trim any accidental markdown prose before the first import/class line
+            code_start = re.search(r"^(?:from\s+|import\s+|class\s+)", candidate, flags=re.MULTILINE)
+            python_code = candidate[code_start.start() :].strip() if code_start else candidate
+
     if not python_code:
-        raise ValueError("Missing 'python_code' field in model output.")
+        raise ValueError("Missing 'python_code' block in model output.")
     return spec, python_code
 
 
